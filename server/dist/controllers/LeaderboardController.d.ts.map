@@ -1,0 +1,1 @@
+{"version":3,"file":"LeaderboardController.d.ts","sourceRoot":"","sources":["../../src/controllers/LeaderboardController.ts"],"names":[],"mappings":"AAAA,OAAO,EAAE,OAAO,EAAE,QAAQ,EAAE,YAAY,EAAE,MAAM,SAAS,CAAC;AAG1D,qBAAa,qBAAqB;IAC1B,OAAO,CAAC,GAAG,EAAE,OAAO,EAAE,GAAG,EAAE,QAAQ,EAAE,IAAI,EAAE,YAAY;CAkB9D;AAED,eAAO,MAAM,qBAAqB,uBAA8B,CAAC"}

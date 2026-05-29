@@ -1,0 +1,40 @@
+import { Request, Response, NextFunction } from 'express';
+declare class SectController {
+    private getChar;
+    list(req: Request, res: Response, next: NextFunction): Promise<void>;
+    create(req: Request, res: Response, next: NextFunction): Promise<void>;
+    info(req: Request, res: Response, next: NextFunction): Promise<void>;
+    apply(req: Request, res: Response, next: NextFunction): Promise<void>;
+    approve(req: Request, res: Response, next: NextFunction): Promise<void>;
+    leave(req: Request, res: Response, next: NextFunction): Promise<void>;
+    kick(req: Request, res: Response, next: NextFunction): Promise<void>;
+    transfer(req: Request, res: Response, next: NextFunction): Promise<void>;
+    dismiss(req: Request, res: Response, next: NextFunction): Promise<void>;
+    upgrade(req: Request, res: Response, next: NextFunction): Promise<void>;
+    facilityUpgrade(req: Request, res: Response, next: NextFunction): Promise<void>;
+    declaration(req: Request, res: Response, next: NextFunction): Promise<void>;
+    appoint(req: Request, res: Response, next: NextFunction): Promise<void>;
+    joinMode(req: Request, res: Response, next: NextFunction): Promise<void>;
+    pendingApps(req: Request, res: Response, next: NextFunction): Promise<void>;
+    donate(req: Request, res: Response, next: NextFunction): Promise<void>;
+    missions(req: Request, res: Response, next: NextFunction): Promise<void>;
+    claimMission(req: Request, res: Response, next: NextFunction): Promise<void>;
+    checkIn(req: Request, res: Response, next: NextFunction): Promise<void>;
+    checkInStatus(req: Request, res: Response, next: NextFunction): Promise<void>;
+    logs(req: Request, res: Response, next: NextFunction): Promise<void>;
+    impeach(req: Request, res: Response, next: NextFunction): Promise<void>;
+    voteImpeach(req: Request, res: Response, next: NextFunction): Promise<void>;
+    beast(req: Request, res: Response, next: NextFunction): Promise<void>;
+    challengeBeast(req: Request, res: Response, next: NextFunction): Promise<void>;
+    beastRankings(req: Request, res: Response, next: NextFunction): Promise<void>;
+    warSignup(req: Request, res: Response, next: NextFunction): Promise<void>;
+    warStatus(req: Request, res: Response, next: NextFunction): Promise<void>;
+    leaderboard(req: Request, res: Response, next: NextFunction): Promise<void>;
+    exchangeSkill(req: Request, res: Response, next: NextFunction): Promise<void>;
+    meditate(req: Request, res: Response, next: NextFunction): Promise<void>;
+    sutraDraw(req: Request, res: Response, next: NextFunction): Promise<void>;
+    mySect(req: Request, res: Response, next: NextFunction): Promise<void>;
+}
+export declare const sectController: SectController;
+export {};
+//# sourceMappingURL=SectController.d.ts.map

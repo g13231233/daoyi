@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cmd.exe /c \"tasklist /FI \"\"PID eq 15512\"\" /FO CSV\")",
+      "Bash(cmd.exe /c \"taskkill /F /PID 15512\")",
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\" http://localhost:3000/api/game/tower/progress)",
+      "Bash(npx kill-port *)",
+      "Bash(node -e ' *)",
+      "Bash(sed -i 's/^t      \\\\/\\\\/ 金钟神笈/\\\\t      \\\\/\\\\/ 金钟神笈/' src/services/BattleShared.ts)",
+      "Bash(sed -i 's/^\\\\t\\\\t\\\\t      if \\(player.shieldPct > 0\\)/\\\\t      if \\(player.shieldPct > 0\\)/' src/services/BattleShared.ts)",
+      "Bash(sed -i 's/^\\\\t\\\\t\\\\t        const sg = Math.floor\\(player.maxHp \\\\* player.shieldPct\\);/\\\\t        const sg = Math.floor\\(player.maxHp * player.shieldPct\\);/' src/services/BattleShared.ts)",
+      "Bash(sed -i 's/^\\\\t\\\\t\\\\t        if \\(sg > 0\\)/\\\\t        if \\(sg > 0\\)/' src/services/BattleShared.ts)",
+      "Bash(sed -i 's/^\\\\t\\\\t\\\\t          player.shield += sg;/\\\\t          player.shield += sg;/' src/services/BattleShared.ts)",
+      "Bash(curl -s http://localhost:3003/api/character/create -H 'Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI2YTE5YjZjMjEyNzBkOGEwMWMwOWFhMTEiLCJ1c2VybmFtZSI6ImJvc3MyIiwicm9sZSI6InVzZXIiLCJpYXQiOjE3ODAwNzAwODIsImV4cCI6MTc4MDY3NDg4Mn0.R9Uwzkya_DYZCRvgmL_AJJMw8j1JoBhPvM-KHEeItJ8' -H 'Content-Type: application/json' -d '{\"name\":\"测试\",\"gender\":\"male\"}')",
+      "Bash(curl -s http://localhost:3003/api/character/create -H 'Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiI2YTE5YjZjMjEyNzBkOGEwMWMwOWFhMTEiLCJ1c2VybmFtZSI6ImJvc3MyIiwicm9sZSI6InVzZXIiLCJpYXQiOjE3ODAwNzAwODIsImV4cCI6MTc4MDY3NDg4Mn0.R9Uwzkya_DYZCRvgmL_AJJMw8j1JoBhPvM-KHEeItJ8' -H 'Content-Type: application/json' -d '{\"name\":\"一一\",\"gender\":\"male\"}')",
+      "Bash(python -c ' *)",
+      "Bash(cat /c/Users/11099/AppData/Local/Temp/claude/c--Users-11099-Desktop-new/2efeb6ed-8543-43e9-bbb8-26bb1f63a0af/tasks/bsvceji35.output | tail -30)",
+      "Read(//c/Users/11099/AppData/Local/Temp/claude/c--Users-11099-Desktop-new/2efeb6ed-8543-43e9-bbb8-26bb1f63a0af/tasks/**)"
+    ]
+  }
+}

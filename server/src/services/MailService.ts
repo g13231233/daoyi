@@ -1,0 +1,350 @@
+import mongoose from 'mongoose';
+import { Character, Mail, Skill, Equipment } from '../models';
+import { AppError } from '../middleware';
+import { notificationService } from './NotificationService';
+import { ALL_SKILLS } from '../types/game';
+
+export class MailService {
+  /**
+   * List mail for a character
+   */
+  async listMails(characterId: mongoose.Types.ObjectId) {
+    const [mails, unreadCount, character] = await Promise.all([
+      Mail.find({
+        characterId,
+        expiredAt: { $gt: new Date() },
+      }).sort({ createdAt: -1 }).limit(50),
+      Mail.countDocuments({
+        characterId,
+        isRead: false,
+        expiredAt: { $gt: new Date() },
+      }),
+      Character.findById(characterId).select('bagCapacity pillInventory'),
+    ]);
+
+    // Compute bag usage
+    const bagCapacity = character?.bagCapacity || 100;
+    const [existingEquipCount, existingSkillCount] = await Promise.all([
+      Equipment.countDocuments({ characterId }),
+      Skill.countDocuments({ characterId }),
+    ]);
+    const pillSlots = character?.pillInventory?.size || 0;
+    const usedSlots = existingEquipCount + existingSkillCount + pillSlots;
+
+    return {
+      mails,
+      unreadCount,
+      bagCapacity,
+      bagUsed: usedSlots,
+    };
+  }
+
+  /**
+   * Send a mail to a character
+   */
+  async sendMail(
+    characterId: mongoose.Types.ObjectId,
+    title: string,
+    content: string,
+    attachments: any[] = [],
+    sender: string = '系统',
+  ) {
+    const mail = new Mail({
+      characterId,
+      sender,
+      title,
+      content,
+      attachments,
+      expiredAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+    });
+    await mail.save();
+    await notificationService.pushMailNotification(characterId);
+    return mail;
+  }
+
+  /**
+   * Claim attachments from a mail
+   */
+  async claimMail(characterId: mongoose.Types.ObjectId, mailId: string) {
+    const mail = await Mail.findOne({
+      _id: new mongoose.Types.ObjectId(mailId),
+      characterId,
+    });
+    if (!mail) throw new AppError(5001, '邮件不存在');
+    if (mail.isClaimed) throw new AppError(5002, '邮件已领取');
+
+    const character = await Character.findById(characterId);
+
+    // Check bag capacity
+    const bagCapacity = character.bagCapacity || 100;
+    const existingEquipCount = await Equipment.countDocuments({ characterId });
+    const existingPillKeys = new Set(character.pillInventory?.keys() || []);
+    const existingSkillCount = await Skill.countDocuments({ characterId });
+    const usedSlots = existingEquipCount + existingPillKeys.size + existingSkillCount;
+
+    // Check if mail has any attachment that needs bag space (灵石 is direct to wallet)
+    const hasNonSpiritStone = mail.attachments.some(
+      (att: any) => !(att.name === '灵石' && att.type === 'material'),
+    );
+
+    let newSlots = 0;
+    for (const att of mail.attachments) {
+      if (att.type === 'equipment') {
+        newSlots++;
+      } else if (att.type === 'pill' || att.type === 'material' || att.type === 'item') {
+        if (att.name !== '灵石' && !existingPillKeys.has(att.name)) newSlots++;
+      } else if (att.type === 'skill') {
+        newSlots++;
+      }
+    }
+    if (hasNonSpiritStone && (usedSlots >= bagCapacity || usedSlots + newSlots > bagCapacity)) {
+      throw new AppError(5003, '背包已满，请先整理包裹');
+    }
+
+    // Process attachments
+
+    for (const attachment of mail.attachments) {
+      if (attachment.type === 'equipment' && attachment.itemData) {
+        const d = attachment.itemData;
+        const equip = new Equipment({
+          characterId,
+          equipSlot: d.equipSlot,
+          slotName: d.slotName,
+          quality: d.quality,
+          setName: d.setName,
+          baseAttr: d.baseAttr,
+          affixes: d.affixes,
+          enhanceLevel: d.enhanceLevel || 0,
+          isEquipped: false,
+        });
+        await equip.save();
+      } else if (attachment.type === 'material') {
+        if (attachment.name === '灵石') {
+          character.spiritStones += attachment.quantity;
+        } else if (attachment.name === '灵铁') {
+          character.carbon = Math.min((character.carbon || 0) + (attachment.quantity || 1), 9999);
+        } else {
+          const current = character.pillInventory?.get(attachment.name) || 0;
+          character.pillInventory!.set(attachment.name, Math.min(current + (attachment.quantity || 1), 9999));
+        }
+      } else if (attachment.type === 'item') {
+        const currentQty = character.pillInventory?.get(attachment.name) || 0;
+        character.pillInventory!.set(attachment.name, Math.min(currentQty + (attachment.quantity || 1), 9999));
+      } else if (attachment.type === 'skill') {
+        const skillNames = Object.keys(ALL_SKILLS);
+
+        // Derive base skill name: use itemId, or strip quality prefix from name
+        let baseName = attachment.itemId || '';
+        if (!baseName && attachment.quality && attachment.name?.startsWith(attachment.quality)) {
+          baseName = attachment.name.substring(attachment.quality.length);
+        }
+        if (!baseName) baseName = attachment.name || '';
+
+        const matchedName = skillNames.find(k => baseName === k || baseName.endsWith(k));
+        if (matchedName) {
+          const skillId = skillNames.indexOf(matchedName) + 1;
+          let skill = await Skill.findOne({
+            characterId,
+            skillId,
+            rarity: attachment.quality,
+          });
+          if (skill) {
+            skill.quantity += attachment.quantity || 1;
+            await skill.save();
+          } else {
+            skill = new Skill({
+              characterId,
+              skillId,
+              skillName: matchedName,
+              rarity: attachment.quality,
+              quantity: attachment.quantity || 1,
+            });
+            await skill.save();
+          }
+        }
+      } else if (attachment.type === 'pill') {
+        const currentQty = character.pillInventory?.get(attachment.name) || 0;
+        character.pillInventory!.set(attachment.name, Math.min(currentQty + (attachment.quantity || 1), 9999));
+      }
+    }
+
+    mail.isClaimed = true;
+    mail.isRead = true;
+    await mail.save();
+    await character.save();
+
+    await notificationService.pushMailNotification(characterId);
+
+    return { claimed: true, attachments: mail.attachments };
+  }
+
+  /**
+   * Claim all mail attachments at once
+   */
+  async claimAllMail(characterId: mongoose.Types.ObjectId) {
+    const mails = await Mail.find({
+      characterId,
+      isClaimed: false,
+      expiredAt: { $gt: new Date() },
+    });
+
+    if (mails.length === 0) return { claimedCount: 0, obtainedStones: 0 };
+
+    let totalStones = 0;
+    let claimedCount = 0;
+
+    const skillNames = Object.keys(ALL_SKILLS);
+    const character = await Character.findById(characterId);
+
+    // Check bag capacity
+    const bagCapacity = character.bagCapacity || 100;
+    const existingEquipCount = await Equipment.countDocuments({ characterId });
+    const existingPillKeys = new Set(character.pillInventory?.keys() || []);
+    const existingSkillCount = await Skill.countDocuments({ characterId });
+    const usedSlots = existingEquipCount + existingPillKeys.size + existingSkillCount;
+
+    // Check if any mail has non-灵石 attachments
+    const hasNonSpiritStone = mails.some(mail =>
+      mail.attachments.some((att: any) => !(att.name === '灵石' && att.type === 'material')),
+    );
+
+    let newSlots = 0;
+    for (const mail of mails) {
+      for (const att of mail.attachments) {
+        if (att.type === 'equipment') {
+          newSlots++;
+        } else if (att.type === 'pill' || att.type === 'material' || att.type === 'item') {
+          if (att.name !== '灵石' && !existingPillKeys.has(att.name)) newSlots++;
+        } else if (att.type === 'skill') {
+          newSlots++;
+        }
+      }
+    }
+    if (hasNonSpiritStone && (usedSlots >= bagCapacity || usedSlots + newSlots > bagCapacity)) {
+      throw new AppError(5003, '背包已满，请先整理包裹');
+    }
+
+    const skillUpdates: Promise<any>[] = [];
+
+    for (const mail of mails) {
+      for (const attachment of mail.attachments) {
+        if (attachment.type === 'equipment' && attachment.itemData) {
+          const d = attachment.itemData;
+          const equip = new Equipment({
+            characterId,
+            equipSlot: d.equipSlot,
+            slotName: d.slotName,
+            quality: d.quality,
+            setName: d.setName,
+            baseAttr: d.baseAttr,
+            affixes: d.affixes,
+            enhanceLevel: d.enhanceLevel || 0,
+            isEquipped: false,
+          });
+          await equip.save();
+        } else if (attachment.type === 'material') {
+          if (attachment.name === '灵石') {
+            totalStones += attachment.quantity;
+          } else if (attachment.name === '灵铁') {
+            character.carbon = Math.min((character.carbon || 0) + (attachment.quantity || 1), 9999);
+          } else {
+            const current = character.pillInventory?.get(attachment.name) || 0;
+            character.pillInventory!.set(attachment.name, Math.min(current + (attachment.quantity || 1), 9999));
+          }
+        } else if (attachment.type === 'item') {
+          const currentQty = character.pillInventory?.get(attachment.name) || 0;
+          character.pillInventory!.set(attachment.name, Math.min(currentQty + (attachment.quantity || 1), 9999));
+        } else if (attachment.type === 'skill') {
+          // Derive base skill name
+          let baseName = attachment.itemId || '';
+          if (!baseName && attachment.quality && attachment.name?.startsWith(attachment.quality)) {
+            baseName = attachment.name.substring(attachment.quality.length);
+          }
+          if (!baseName) baseName = attachment.name || '';
+
+          const matchedName = skillNames.find(k => baseName === k || baseName.endsWith(k));
+          if (matchedName) {
+            const skillId = skillNames.indexOf(matchedName) + 1;
+            skillUpdates.push(
+              (async () => {
+                let skill = await Skill.findOne({
+                  characterId,
+                  skillId,
+                  rarity: attachment.quality,
+                });
+                if (skill) {
+                  skill.quantity += attachment.quantity || 1;
+                  await skill.save();
+                } else {
+                  skill = new Skill({
+                    characterId,
+                    skillId,
+                    skillName: matchedName,
+                    rarity: attachment.quality,
+                    quantity: attachment.quantity || 1,
+                  });
+                  await skill.save();
+                }
+              })()
+            );
+          }
+        } else if (attachment.type === 'pill') {
+          const currentQty = character.pillInventory?.get(attachment.name) || 0;
+          character.pillInventory!.set(attachment.name, Math.min(currentQty + (attachment.quantity || 1), 9999));
+        }
+      }
+      mail.isClaimed = true;
+      mail.isRead = true;
+      claimedCount++;
+    }
+
+    character.spiritStones += totalStones;
+    await Promise.all([...mails.map(m => m.save()), character.save(), ...skillUpdates]);
+
+    await notificationService.pushMailNotification(characterId);
+
+    return { claimedCount, obtainedStones: totalStones };
+  }
+
+  /**
+   * Delete a mail
+   */
+  async deleteMail(characterId: mongoose.Types.ObjectId, mailId: string) {
+    const result = await Mail.deleteOne({
+      _id: new mongoose.Types.ObjectId(mailId),
+      characterId,
+    });
+    if (result.deletedCount === 0) throw new AppError(5001, '邮件不存在');
+    await notificationService.pushMailNotification(characterId);
+    return { deleted: true };
+  }
+
+  /**
+   * Batch delete all read and claimed mails
+   */
+  async deleteReadMails(characterId: mongoose.Types.ObjectId) {
+    const result = await Mail.deleteMany({
+      characterId,
+      isRead: true,
+      isClaimed: true,
+    });
+    await notificationService.pushMailNotification(characterId);
+    return { deletedCount: result.deletedCount };
+  }
+
+  /**
+   * Mark a single mail as read
+   */
+  async markMailRead(characterId: mongoose.Types.ObjectId, mailId: string) {
+    const mail = await Mail.findOneAndUpdate(
+      { _id: new mongoose.Types.ObjectId(mailId), characterId },
+      { isRead: true },
+      { new: true },
+    );
+    if (!mail) throw new AppError(5001, '邮件不存在');
+    await notificationService.pushMailNotification(characterId);
+    return { success: true };
+  }
+}
+
+export const mailService = new MailService();

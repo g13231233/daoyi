@@ -1,0 +1,61 @@
+"use strict";
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.config = void 0;
+const dotenv_1 = __importDefault(require("dotenv"));
+dotenv_1.default.config();
+exports.config = {
+    port: parseInt(process.env.PORT || '3000', 10),
+    nodeEnv: process.env.NODE_ENV || 'development',
+    mongodbUri: process.env.MONGODB_URI || 'mongodb://localhost:27017/daoyi-game',
+    redisUrl: process.env.REDIS_URL || 'redis://localhost:6379',
+    jwtSecret: process.env.JWT_SECRET || 'default-secret',
+    jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
+    corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:5173',
+    isDev: (process.env.NODE_ENV || 'development') === 'development',
+    cdnBaseUrl: process.env.CDN_BASE_URL || '',
+    // Game config
+    game: {
+        maxStamina: 1000,
+        staminaCost: 5,
+        staminaPillLimit: 10,
+        staminaPillRecovery: 10,
+        bagInitialCapacity: 100,
+        bagMaxCapacity: 200,
+        maxTeamSize: 4,
+        caveBaseExp: 20,
+        caveOnlineRate: 1.0,
+        caveOfflineRate: 0.9,
+        hpRecoverPerSecond: 0.01,
+        dailyResetHour: 6,
+        treasureRefreshMinutes: 5,
+        treasureDailyLimit: 10,
+        treasureCostStamina: 1,
+        arenaDailyLimit: 10,
+        arenaExpLoss: 0.01,
+        arenaTopBonus: 0.30,
+        arenaBottomBonus: 0.01,
+        breakthroughBaseFailRate: 0.5,
+        breakthroughPillRate: 0.05,
+        breakthroughFailBonus: 0.10,
+        maxBreakthroughRate: 1.0,
+    },
+    // Realm definitions
+    realms: [
+        { name: '练气', baseExp: 2000, breakthroughRate: 1.0, cultivationRate: 20 },
+        { name: '筑基', baseExp: 5000, breakthroughRate: 0.90, cultivationRate: 22 },
+        { name: '金丹', baseExp: 20000, breakthroughRate: 0.80, cultivationRate: 25 },
+        { name: '元婴', baseExp: 60000, breakthroughRate: 0.70, cultivationRate: 27 },
+        { name: '化神', baseExp: 200000, breakthroughRate: 0.60, cultivationRate: 30 },
+        { name: '炼虚', baseExp: 600000, breakthroughRate: 0.50, cultivationRate: 33 },
+        { name: '合体', baseExp: 1500000, breakthroughRate: 0.40, cultivationRate: 36 },
+        { name: '大乘', baseExp: 3000000, breakthroughRate: 0.30, cultivationRate: 39 },
+        { name: '渡劫', baseExp: 6000000, breakthroughRate: 0.20, cultivationRate: 42 },
+        { name: '仙尊', baseExp: 10000000, breakthroughRate: 0.15, cultivationRate: 45 },
+        { name: '圣尊', baseExp: 15000000, breakthroughRate: 0.10, cultivationRate: 48 },
+        { name: '道尊', baseExp: 20000000, breakthroughRate: 0.05, cultivationRate: 50 },
+    ],
+};
+//# sourceMappingURL=index.js.map

@@ -1,0 +1,1176 @@
+import mongoose from 'mongoose';
+import { TeamRoom, Character, Attribute, Skill } from '../models';
+import { AppError } from '../middleware';
+import { attributeService } from './AttributeService';
+import { buildPlayerState, buildMonsterStates, useSkill, type PlayerBattleState, type SkillState, type MonsterState } from './BattleShared';
+import { dropService } from './DropService';
+import { MAP_CONFIG, MONSTER_CONFIG, ALL_SKILLS, PASSIVE_SKILLS, ACTIVE_SKILLS } from '../types/game';
+import { calculateDamage, isDodged, rollChance } from '../utils';
+import { getIO } from '../socket';
+
+interface TeamMemberBattleState {
+  characterId: mongoose.Types.ObjectId;
+  name: string;
+  playerState: PlayerBattleState;
+  skills: SkillState[];
+  passiveSkills: { name: string; rarity: string }[];
+  isAlive: boolean;
+  lastSkillUsed: string | null;
+  totalDamage: number;
+  totalHealing: number;
+  totalShielded: number;
+}
+
+interface TeamBattleRoom {
+  teamId: string;
+  mapId: number;
+  currentWave: number;
+  attackTimers: Map<string, NodeJS.Timeout>;
+  statusTimer: NodeJS.Timeout | null;
+  cleanupTimer: NodeJS.Timeout | null;
+  monsters: MonsterState[];
+  members: TeamMemberBattleState[];
+  targetMonsterId: number | null;
+  finished: boolean;
+  victory: boolean;
+  battleEndData?: any; // stored so reconnecting clients can retrieve the result
+}
+
+export class TeamBattleService {
+  private rooms: Map<string, TeamBattleRoom> = new Map();
+
+  /**
+   * Create a team battle room and start per-entity attack timers
+   */
+  async createBattleRoom(teamId: string, leaderId: mongoose.Types.ObjectId) {
+    if (this.rooms.has(teamId)) {
+      throw new AppError(8010, '该队伍已开始战斗');
+    }
+
+    const team = await TeamRoom.findById(new mongoose.Types.ObjectId(teamId));
+    if (!team) throw new AppError(8003, '队伍不存在');
+    if (team.status !== 'recruiting') throw new AppError(8004, '战斗已开始');
+
+    // Only leader can start
+    if (team.leaderId.toString() !== leaderId.toString()) {
+      throw new AppError(8007, '只有队长可以开始挑战');
+    }
+
+    // Check stamina for all members
+    const members = await Character.find({ _id: { $in: team.members } });
+    for (const member of members) {
+      if (member.stamina < 5) {
+        throw new AppError(7002, `队员 ${member.name} 体力不足`);
+      }
+    }
+
+    // Deduct stamina
+    for (const member of members) {
+      member.stamina -= 5;
+      await member.save();
+    }
+
+    // Load map config
+    const mapConfig = MAP_CONFIG.find(m => m.id === team.mapId);
+    if (!mapConfig) throw new AppError(7001, '地图不存在');
+
+    if (!mapConfig.waves) throw new AppError(7003, '该地图没有波次配置');
+    const wave1Ids = mapConfig.waves[1] as number[];
+    if (!wave1Ids || wave1Ids.length === 0) throw new AppError(7003, '该地图没有怪物');
+
+    const wave1Configs = MONSTER_CONFIG.filter(m => wave1Ids.includes(m.id));
+    const monsterStates = buildMonsterStates(wave1Configs);
+
+    // Build member battle states
+    const memberStates: TeamMemberBattleState[] = [];
+
+    for (const member of members) {
+      const attrs = await attributeService.getEffectiveAttributes(member._id);
+      const passiveEffects = await attributeService.getPassiveEffects(member._id);
+
+      const playerState = buildPlayerState(attrs, member, passiveEffects, false);
+
+      // Apply pill buffs
+      const attrsDoc = await Attribute.findOne({ characterId: member._id });
+      if (attrsDoc?.pillBuff) {
+        if (attrsDoc.pillBuff.hpRegen) {
+          playerState.regenPct = Math.max(playerState.regenPct, attrsDoc.pillBuff.hpRegen);
+        }
+        if (attrsDoc.pillBuff.defenseBoost) {
+          playerState.dmgReduction = Math.max(playerState.dmgReduction, attrsDoc.pillBuff.defenseBoost);
+        }
+      }
+      if (member.shield > 0) {
+        playerState.shield = member.shield;
+      }
+
+      // 龙涎丹/浩元丹/金鼎丹/辟邪丹: check active buffs for battle-start effects
+      const tbNow = new Date();
+      const tbActiveBuffs = (member.pillBuffs || []).filter((b: any) => b.expiresAt > tbNow);
+      for (const buff of tbActiveBuffs) {
+        if (buff.effect?.reviveHpPct) {
+          playerState.autoRescuePct = Math.max(playerState.autoRescuePct, buff.effect.reviveHpPct);
+        }
+        if (buff.effect?.shieldBattlePct) {
+          playerState.shield = Math.floor(playerState.maxHp * buff.effect.shieldBattlePct);
+        }
+        if (buff.effect?.battleHpCostPct && buff.effect?.battleAtkBoostPct) {
+          const cost = Math.floor(playerState.maxHp * buff.effect.battleHpCostPct);
+          playerState.hp = Math.max(1, playerState.hp - cost);
+          playerState.attack = Math.floor(playerState.attack * (1 + buff.effect.battleAtkBoostPct));
+          playerState.baseAttack = Math.floor(playerState.baseAttack * (1 + buff.effect.battleAtkBoostPct));
+        }
+      }
+
+      // Get equipped skills
+      const skillStates: SkillState[] = [];
+      if (member.equippedSkills && member.equippedSkills.length > 0) {
+        const skills = await Skill.find({ _id: { $in: member.equippedSkills } });
+        skills.forEach((s: any, idx: number) => {
+          const config = (ALL_SKILLS as any)[s.skillName as string];
+          if (!config || config.type !== 'active') return;
+          const rarityData = config.damageByRarity?.[s.rarity as string];
+          if (!rarityData) return;
+          skillStates.push({
+            index: idx,
+            name: s.skillName,
+            rarity: s.rarity,
+            cooldown: rarityData.cooldown,
+            remainingCooldown: 0,
+            type: 'active',
+          });
+        });
+      }
+
+      memberStates.push({
+        characterId: member._id,
+        name: member.name,
+        playerState,
+        skills: skillStates,
+        passiveSkills: passiveEffects.map((pe: any) => ({
+          name: pe.name,
+          rarity: pe.rarity,
+        })),
+        isAlive: true,
+        lastSkillUsed: null,
+        totalDamage: 0,
+        totalHealing: 0,
+        totalShielded: 0,
+      });
+    }
+
+    // Create room
+    const room: TeamBattleRoom = {
+      teamId,
+      mapId: team.mapId,
+      currentWave: 1,
+      attackTimers: new Map(),
+      statusTimer: null,
+      cleanupTimer: null,
+      monsters: monsterStates,
+      members: memberStates,
+      targetMonsterId: null,
+      finished: false,
+      victory: false,
+    };
+
+    this.rooms.set(teamId, room);
+
+    // Update team status
+    team.status = 'fighting';
+    await team.save();
+
+    // Start per-entity attack timers for each member
+    for (const member of memberStates) {
+      const interval = this.getAttackInterval(member.playerState.speed);
+      const timer = setInterval(() => {
+        this.entityAttack(teamId, 'player', member.characterId.toString());
+      }, interval);
+      room.attackTimers.set(`player:${member.characterId}`, timer);
+    }
+
+    // Start per-entity attack timers for each monster
+    for (const monster of monsterStates) {
+      const interval = this.getAttackInterval(monster.speed);
+      const timer = setInterval(() => {
+        this.entityAttack(teamId, 'monster', String(monster.id));
+      }, interval);
+      room.attackTimers.set(`monster:${monster.id}`, timer);
+    }
+
+    // Status tick for burn/regen/cooldowns
+    room.statusTimer = setInterval(() => {
+      this.processStatusTick(teamId);
+    }, 1000);
+
+    // Broadcast battle started
+    return {
+      roomId: teamId,
+      mapId: team.mapId,
+      monsters: this.serializeMonsters(room.monsters),
+      members: this.serializeMembers(room.members),
+    };
+  }
+
+  /**
+   * Calculate attack interval based on speed
+   * Faster speed = shorter interval = more frequent attacks
+   */
+  private getAttackInterval(speed: number): number {
+    return Math.max(500, Math.floor(1000 / Math.max(0.1, speed)));
+  }
+
+  /**
+   * Single entity attacks — picks a random target, deals damage, broadcasts
+   */
+  private entityAttack(teamId: string, type: 'player' | 'monster', entityId: string) {
+    const room = this.rooms.get(teamId);
+    if (!room || room.finished) return;
+
+    if (type === 'player') {
+      // Member attacks random alive monster
+      const member = room.members.find(m => m.characterId.toString() === entityId);
+      if (!member || !member.isAlive) return;
+
+      const aliveMonsters = room.monsters.filter(m => m.hp > 0);
+      if (aliveMonsters.length === 0) {
+        if (!room.finished) this.endTeamBattle(teamId, true);
+        return;
+      }
+
+      const target = aliveMonsters[Math.floor(Math.random() * aliveMonsters.length)];
+
+      // Dodge check
+      if (target.dodge > 0 && rollChance(target.dodge)) {
+        const io = getIO();
+        io.to(`team:${teamId}`).emit('team:entityAttack', {
+          attackerType: 'player',
+          attackerId: entityId,
+          attackerName: member.name,
+          targetType: 'monster',
+          targetId: target.id,
+          targetName: target.name,
+          damage: { value: 0, isCrit: false, isDodge: true, type: 'player_attack' },
+          monsters: this.serializeMonsters(room.monsters),
+          members: this.serializeMembers(room.members),
+        });
+        return;
+      }
+
+      const isCrit = rollChance(member.playerState.critRate / 100);
+      const dmg = calculateDamage(member.playerState.attack, target.defense, 1.0, isCrit, member.playerState.critDmg / 100);
+
+      let remainingDmg = dmg.damage;
+      let shieldAbsorbed = 0;
+
+      if (target.shield > 0) {
+        shieldAbsorbed = Math.min(target.shield, remainingDmg);
+        target.shield -= shieldAbsorbed;
+        remainingDmg -= shieldAbsorbed;
+      }
+
+      target.hp -= remainingDmg;
+
+      if (remainingDmg > 0) member.totalDamage += remainingDmg;
+
+      // 五气朝元 — Life steal
+      let steal = 0;
+      if (member.playerState.stealRate > 0 && remainingDmg > 0) {
+        steal = Math.floor(remainingDmg * member.playerState.stealRate);
+        member.playerState.hp = Math.min(member.playerState.maxHp, member.playerState.hp + steal);
+      }
+
+      // 万剑朝宗 — Flying sword
+      let swordDmg = 0;
+      if (member.playerState.swordTrigger > 0 && rollChance(member.playerState.swordTrigger) && remainingDmg > 0) {
+        swordDmg = Math.floor(member.playerState.attack * member.playerState.swordDmgPct);
+        target.hp -= swordDmg;
+      }
+
+      // 金钟神笈 — Monster gains shield when hit
+      let monsterShieldGain = 0;
+      if (target.shieldPct > 0 && remainingDmg > 0) {
+        monsterShieldGain = Math.floor(target.maxHp * target.shieldPct);
+        target.shield += monsterShieldGain;
+      }
+
+      // 太阴冥咒 — Monster counterattack when hit
+      let heartDemonDmg = 0;
+      if (target.heartDemonTrigger > 0 && remainingDmg > 0 && rollChance(target.heartDemonTrigger)) {
+        heartDemonDmg = Math.floor(member.playerState.attack * target.heartDemonDmg);
+        member.playerState.hp -= heartDemonDmg;
+        if (target.stealRate > 0) {
+          target.hp = Math.min(target.maxHp, target.hp + Math.floor(heartDemonDmg * target.stealRate));
+        }
+      }
+
+      // Check death
+      if (target.hp <= 0) target.hp = 0;
+
+      // Check end conditions + wave transition
+      const allMonstersDead = room.monsters.every(m => m.hp <= 0);
+      const allMembersDead = room.members.every(m => !m.isAlive);
+      const io = getIO();
+
+      // If all monsters killed and not all dead, try next wave
+      if (allMonstersDead && !allMembersDead && this.trySpawnNextWave(room, teamId)) {
+        io.to(`team:${teamId}`).emit('team:entityAttack', {
+          attackerType: 'player',
+          attackerId: entityId,
+          attackerName: member.name,
+          targetType: 'monster',
+          targetId: target.id,
+          targetName: target.name,
+          damage: { value: remainingDmg, isCrit, isDodge: false, type: 'player_attack', shieldAbsorbed, swordDmg, steal, monsterShieldGain, heartDemonDmg },
+          monsters: this.serializeMonsters(room.monsters),
+          members: this.serializeMembers(room.members),
+          finished: false,
+          victory: false,
+        });
+        return;
+      }
+
+      io.to(`team:${teamId}`).emit('team:entityAttack', {
+        attackerType: 'player',
+        attackerId: entityId,
+        attackerName: member.name,
+        targetType: 'monster',
+        targetId: target.id,
+        targetName: target.name,
+        damage: {
+          value: remainingDmg,
+          isCrit,
+          isDodge: false,
+          type: 'player_attack',
+          shieldAbsorbed,
+          swordDmg,
+          steal,
+          monsterShieldGain,
+          heartDemonDmg,
+        },
+        monsters: this.serializeMonsters(room.monsters),
+        members: this.serializeMembers(room.members),
+        finished: allMonstersDead || allMembersDead,
+        victory: allMonstersDead && !allMembersDead,
+      });
+
+      if (allMonstersDead || allMembersDead) {
+        this.endTeamBattle(teamId, allMonstersDead && !allMembersDead);
+      }
+
+    } else {
+      // Monster attacks random alive member
+      const monster = room.monsters.find(m => m.id === parseInt(entityId));
+      if (!monster || monster.hp <= 0) return;
+
+      const aliveMembers = room.members.filter(m => m.isAlive);
+      if (aliveMembers.length === 0) {
+        if (!room.finished) this.endTeamBattle(teamId, false);
+        return;
+      }
+
+      const target = aliveMembers[Math.floor(Math.random() * aliveMembers.length)];
+
+      // Dodge check (with 御火秘典 burn dodge bonus, cap 50%)
+      const dodgeChance = target.playerState.monsterBurnRemaining > 0
+        ? Math.min(0.50, target.playerState.dodge / 100 + (target.playerState.burnDodgePct || 0))
+        : target.playerState.dodge / 100;
+      if (isDodged(dodgeChance)) {
+        const io = getIO();
+        io.to(`team:${teamId}`).emit('team:entityAttack', {
+          attackerType: 'monster',
+          attackerId: monster.id,
+          attackerName: monster.name,
+          targetType: 'player',
+          targetId: target.characterId.toString(),
+          targetName: target.name,
+          damage: { value: 0, isCrit: false, isDodge: true, type: 'monster_attack' },
+          monsters: this.serializeMonsters(room.monsters),
+          members: this.serializeMembers(room.members),
+        });
+        return;
+      }
+
+      const monsterCrit = monster.critRate > 0 && rollChance(monster.critRate);
+      const dmg = calculateDamage(monster.attack, target.playerState.defense, 1.0, monsterCrit, monster.critDmg);
+
+      let actualDmg = dmg.damage;
+      let shieldAbsorbed = 0;
+
+      if (target.playerState.shield > 0) {
+        shieldAbsorbed = Math.min(target.playerState.shield, actualDmg);
+        target.playerState.shield -= shieldAbsorbed;
+        actualDmg -= shieldAbsorbed;
+      }
+
+      // 玄甲真经 — Damage reduction
+      if (target.playerState.dmgReduction > 0 && actualDmg > 0) {
+        actualDmg = Math.max(1, Math.floor(actualDmg * (1 - target.playerState.dmgReduction)));
+      }
+
+      target.playerState.hp -= actualDmg;
+
+      // 金钟神笈 — Gain shield when hit
+      let shieldGain = 0;
+      if (target.playerState.shieldPct > 0 && actualDmg > 0) {
+        shieldGain = Math.floor(target.playerState.maxHp * target.playerState.shieldPct);
+        target.playerState.shield += shieldGain;
+      }
+
+      // 五气朝元 — Monster life steal
+      let monsterSteal = 0;
+      if (monster.stealRate > 0 && actualDmg > 0) {
+        const sr2 = target.playerState.stealReductionPct > 0 ? monster.stealRate * (1 - target.playerState.stealReductionPct) : monster.stealRate;
+        monsterSteal = Math.floor(actualDmg * sr2);
+        monster.hp = Math.min(monster.maxHp, monster.hp + monsterSteal);
+      }
+
+      // 万剑朝宗 — Monster flying sword
+      let monsterSword = 0;
+      if (monster.swordTrigger > 0 && actualDmg > 0 && rollChance(monster.swordTrigger)) {
+        monsterSword = Math.floor(monster.attack * monster.swordDmgPct);
+        target.playerState.hp -= monsterSword;
+      }
+
+      // 仁心真经 — Heal all alive teammates when attacked
+      let teamHealAmt = 0;
+      if (actualDmg > 0 && target.playerState.teamHealPct > 0) {
+        teamHealAmt = Math.floor(target.playerState.attack * target.playerState.teamHealPct);
+        for (const m of room.members) {
+          if (m.isAlive && m.playerState.hp > 0) {
+            m.playerState.hp = Math.min(m.playerState.maxHp, m.playerState.hp + teamHealAmt);
+          }
+        }
+      }
+
+      // 龙涎丹/浩元丹: auto-rescue when HP ≤ 10%
+      let rescueHealAmt = 0;
+      if (!target.playerState.autoRescueUsed && target.playerState.autoRescuePct > 0 && target.playerState.hp > 0 && target.playerState.hp <= Math.floor(target.playerState.maxHp * 0.1)) {
+        rescueHealAmt = Math.floor(target.playerState.maxHp * target.playerState.autoRescuePct);
+        target.playerState.hp = Math.min(target.playerState.maxHp, target.playerState.hp + rescueHealAmt);
+        target.playerState.autoRescueUsed = true;
+      }
+
+      if (target.playerState.hp <= 0) {
+        target.isAlive = false;
+        target.playerState.hp = 0;
+      }
+
+      // Check end conditions + wave transition
+      const allMonstersDead = room.monsters.every(m => m.hp <= 0);
+      const allMembersDead = room.members.every(m => !m.isAlive);
+      const io = getIO();
+
+      // If all monsters killed by counterattack (e.g. 太阴冥咒) and not all dead, try next wave
+      if (allMonstersDead && !allMembersDead && this.trySpawnNextWave(room, teamId)) {
+        io.to(`team:${teamId}`).emit('team:entityAttack', {
+          attackerType: 'monster',
+          attackerId: monster.id,
+          attackerName: monster.name,
+          targetType: 'player',
+          targetId: target.characterId.toString(),
+          targetName: target.name,
+          damage: { value: actualDmg, isCrit: monsterCrit, isDodge: false, type: 'monster_attack', shieldAbsorbed, shieldGain, monsterSteal, monsterSword, teamHeal: teamHealAmt, rescueHeal: rescueHealAmt },
+          monsters: this.serializeMonsters(room.monsters),
+          members: this.serializeMembers(room.members),
+          finished: false,
+          victory: false,
+        });
+        return;
+      }
+
+      io.to(`team:${teamId}`).emit('team:entityAttack', {
+        attackerType: 'monster',
+        attackerId: monster.id,
+        attackerName: monster.name,
+        targetType: 'player',
+        targetId: target.characterId.toString(),
+        targetName: target.name,
+        damage: {
+          value: actualDmg,
+          isCrit: monsterCrit,
+          isDodge: false,
+          type: 'monster_attack',
+          shieldAbsorbed,
+          shieldGain,
+          monsterSteal,
+          monsterSword,
+          teamHeal: teamHealAmt,
+          rescueHeal: rescueHealAmt,
+        },
+        monsters: this.serializeMonsters(room.monsters),
+        members: this.serializeMembers(room.members),
+        finished: allMonstersDead || allMembersDead,
+        victory: allMonstersDead && !allMembersDead,
+      });
+
+      if (allMonstersDead || allMembersDead) {
+        this.endTeamBattle(teamId, allMonstersDead && !allMembersDead);
+      }
+    }
+  }
+
+  /**
+   * Status tick — burn, regen, cooldowns (runs every 1000ms)
+   */
+  private processStatusTick(teamId: string) {
+    const room = this.rooms.get(teamId);
+    if (!room || room.finished) return;
+
+    let hasStatusDamage = false;
+    const statusDmgNumbers: { memberIdx: number; value: number; label: string }[] = [];
+    const monsterStatusDmgNumbers: { monsterId: number; value: number; label: string }[] = [];
+
+    // Burn damage on monsters
+    for (const monster of room.monsters) {
+      if (monster.hp <= 0) continue;
+      if (monster.burnRemaining > 0) {
+        const burnDmg = Math.floor(monster.maxHp * monster.burnDps);
+        monster.hp -= burnDmg;
+        monster.burnRemaining -= 1;
+        hasStatusDamage = true;
+      }
+    }
+
+    // Monster regen (回春要术)
+    for (const monster of room.monsters) {
+      if (monster.hp <= 0) continue;
+      if (monster.regenPct > 0 && !monster.healBlocked) {
+        const regen = Math.floor(monster.maxHp * monster.regenPct);
+        if (regen > 0) {
+          monster.hp = Math.min(monster.maxHp, monster.hp + regen);
+          monsterStatusDmgNumbers.push({ monsterId: monster.id, value: regen, label: '恢复' });
+          hasStatusDamage = true;
+        }
+      }
+    }
+
+    // Member regen (回春要术)
+    let memberIdx = 0;
+    for (const member of room.members) {
+      if (!member.isAlive) { memberIdx++; continue; }
+      if (member.playerState.regenPct > 0 && !member.playerState.healBlocked) {
+        const regen = Math.floor(member.playerState.maxHp * member.playerState.regenPct);
+        if (regen > 0) {
+          member.playerState.hp = Math.min(member.playerState.maxHp, member.playerState.hp + regen);
+          member.totalHealing += regen;
+          statusDmgNumbers.push({ memberIdx, value: regen, label: '恢复' });
+          hasStatusDamage = true;
+        }
+      }
+      memberIdx++;
+    }
+
+    // 化血魔功: HP cost per second for each member
+    memberIdx = 0;
+    for (const member of room.members) {
+      if (!member.isAlive || member.playerState.hp <= 0) { memberIdx++; continue; }
+      if (member.playerState.hpCostPct > 0) {
+        const hc = Math.max(1, Math.min(Math.floor(member.playerState.maxHp * member.playerState.hpCostPct), Math.floor(member.playerState.maxHp * 0.10)));
+        member.playerState.hp = Math.max(0, member.playerState.hp - hc);
+        statusDmgNumbers.push({ memberIdx, value: hc, label: '化血' });
+        hasStatusDamage = true;
+      }
+      memberIdx++;
+    }
+
+    // Decrement skill cooldowns (skills are now manually cast by players)
+    for (const member of room.members) {
+      for (const skill of member.skills) {
+        if (skill.remainingCooldown > 0) {
+          skill.remainingCooldown = Math.max(0, skill.remainingCooldown - 1);
+        }
+      }
+    }
+
+    // Check member death
+    for (const member of room.members) {
+      if (member.playerState.hp <= 0) {
+        member.isAlive = false;
+        member.playerState.hp = 0;
+      }
+    }
+
+    // Clamp negatives
+    for (const monster of room.monsters) {
+      if (monster.hp < 0) monster.hp = 0;
+    }
+    for (const member of room.members) {
+      if (member.playerState.hp < 0) member.playerState.hp = 0;
+    }
+
+    // Broadcast status update if any status damage/regen happened
+    if (hasStatusDamage) {
+      const io = getIO();
+      io.to(`team:${teamId}`).emit('team:statusTick', {
+        monsters: this.serializeMonsters(room.monsters),
+        members: this.serializeMembers(room.members),
+        statusDmgNumbers,
+        monsterStatusDmgNumbers,
+      });
+    }
+
+    // Check end conditions + wave transition — auto-cast skills may have killed all monsters
+    const allMonstersDead = room.monsters.every(m => m.hp <= 0);
+    const allMembersDead = room.members.every(m => !m.isAlive);
+
+    if (allMonstersDead && !allMembersDead && this.trySpawnNextWave(room, teamId)) {
+      // Broadcast new wave monsters after status tick
+      return;
+    }
+
+    if (allMonstersDead || allMembersDead) {
+      this.endTeamBattle(teamId, allMonstersDead && !allMembersDead);
+    }
+  }
+
+  /**
+   * Handle a team member using a skill
+   */
+  handleTeamSkill(teamId: string, characterId: string, skillIndex: number): boolean {
+    const room = this.rooms.get(teamId);
+    if (!room || room.finished) return false;
+
+    const member = room.members.find(m => m.characterId.toString() === characterId);
+    if (!member || !member.isAlive) return false;
+
+    const skill = member.skills[skillIndex];
+    if (!skill || skill.remainingCooldown > 0) return false;
+
+    const result = useSkill(
+      skillIndex,
+      member.playerState,
+      room.monsters,
+      member.skills,
+    );
+
+    if (!result) return false;
+
+    member.lastSkillUsed = skill.name;
+    member.totalDamage += result.damageNumbers.reduce((sum, dn) => sum + Math.max(0, dn.value), 0);
+
+    const io = getIO();
+    io.to(`team:${teamId}`).emit('team:skillUsed', {
+      memberId: characterId,
+      memberName: member.name,
+      skillName: skill.name,
+      damageNumbers: result.damageNumbers,
+      monsters: this.serializeMonsters(room.monsters),
+      members: this.serializeMembers(room.members),
+    });
+
+    // Skill may have killed all monsters — try next wave first
+    const allMonstersDead = room.monsters.every(m => m.hp <= 0);
+    const allMembersDead = room.members.every(m => !m.isAlive);
+    if (allMonstersDead && !allMembersDead && this.trySpawnNextWave(room, teamId)) {
+      // Broadcast updated monsters with skill event
+      io.to(`team:${teamId}`).emit('team:skillUsed', {
+        memberId: characterId,
+        memberName: member.name,
+        skillName: skill.name,
+        damageNumbers: result.damageNumbers,
+        monsters: this.serializeMonsters(room.monsters),
+        members: this.serializeMembers(room.members),
+      });
+      return true;
+    }
+    if (allMonstersDead || allMembersDead) {
+      this.endTeamBattle(teamId, allMonstersDead && !allMembersDead);
+    }
+
+    return true;
+  }
+
+  /**
+   * Try to spawn the next wave of monsters. Returns true if next wave was spawned.
+   */
+  private trySpawnNextWave(room: TeamBattleRoom, teamId: string): boolean {
+    const mapConfig = MAP_CONFIG.find(m => m.id === room.mapId);
+    const nextWave = room.currentWave + 1;
+    const waveIds = mapConfig?.waves?.[nextWave as keyof typeof mapConfig.waves] as number[] | undefined;
+    if (!waveIds || waveIds.length === 0) return false;
+
+    room.currentWave = nextWave;
+    const waveConfigs = MONSTER_CONFIG.filter(m => waveIds.includes(m.id));
+    room.monsters = buildMonsterStates(waveConfigs);
+
+    // Stop only old monster timers, then start new ones (player timers keep running)
+    for (const [key, timer] of room.attackTimers) {
+      if (key.startsWith('monster:')) {
+        clearInterval(timer);
+      }
+    }
+    for (const monster of room.monsters) {
+      const interval = this.getAttackInterval(monster.speed);
+      const timer = setInterval(() => {
+        this.entityAttack(teamId, 'monster', String(monster.id));
+      }, interval);
+      room.attackTimers.set(`monster:${monster.id}`, timer);
+    }
+
+    try {
+      const io = getIO();
+      io.to(`team:${teamId}`).emit('team:nextWave', {
+        wave: nextWave,
+        monsters: this.serializeMonsters(room.monsters),
+      });
+    } catch { /* ignore */ }
+
+    return true;
+  }
+
+  /**
+   * End team battle and distribute rewards
+   */
+  async endTeamBattle(teamId: string, victory: boolean) {
+    const room = this.rooms.get(teamId);
+    if (!room || room.finished) return;
+
+    room.finished = true;
+    room.victory = victory;
+
+    // Stop all timers
+    this.stopAllTimers(room);
+
+    let rewards: any = null;
+    if (victory) {
+      try {
+        const team = await TeamRoom.findById(new mongoose.Types.ObjectId(teamId));
+        if (team) {
+          const members = await Character.find({ _id: { $in: team.members } });
+          rewards = await this.distributeTeamRewards(room, members);
+
+          for (const member of members) {
+            member.currentHp = member.maxHp;
+            member.shield = 0;
+            member.isInBattle = false;
+            await member.save();
+          }
+        }
+      } catch (err) {
+        console.error('[TeamBattle] Error distributing rewards:', err);
+      }
+    } else {
+      // Defeat - full heal all members
+      try {
+        const team = await TeamRoom.findById(new mongoose.Types.ObjectId(teamId));
+        if (team) {
+          const members = await Character.find({ _id: { $in: team.members } });
+          for (const member of members) {
+            member.currentHp = member.maxHp;
+            member.isInBattle = false;
+            await member.save();
+          }
+        }
+      } catch (err) {
+        console.error('[TeamBattle] Error healing members on defeat:', err);
+      }
+    }
+
+    // Update team status
+    try {
+      await TeamRoom.findByIdAndUpdate(new mongoose.Types.ObjectId(teamId), { status: 'recruiting' });
+    } catch (err) {
+      console.error('[TeamBattle] Failed to update team status:', err);
+    }
+
+    // Store result on room so reconnecting clients can retrieve it
+    const normalizedRewards = rewards ? {
+      totalExp: rewards.expPerMember,
+      exp: rewards.expPerMember,
+      spiritStones: rewards.totalStones,
+      items: rewards.items || [],
+      memberCount: rewards.memberCount,
+    } : null;
+
+    room.battleEndData = {
+      victory,
+      rewards: normalizedRewards,
+      memberStats: room.members.map(m => ({
+        memberId: m.characterId.toString(),
+        memberName: m.name,
+        damage: m.totalDamage,
+        healing: m.totalHealing,
+        shielded: m.totalShielded,
+        isAlive: m.isAlive,
+      })),
+      expPerMember: rewards?.expPerMember,
+      totalStones: rewards?.totalStones,
+    };
+
+    // Broadcast battle end
+    try {
+      const io = getIO();
+      io.to(`team:${teamId}`).emit('team:battleEnd', room.battleEndData);
+    } catch (err) {
+      console.error('[TeamBattle] Failed to broadcast battle end:', err);
+    }
+
+    // Clean up room after delay
+    room.cleanupTimer = setTimeout(() => {
+      this.cleanupRoom(teamId);
+    }, 30000);
+  }
+
+  /**
+   * Stop all per-entity timers and the status timer
+   */
+  private stopAllTimers(room: TeamBattleRoom) {
+    for (const [, timer] of room.attackTimers) {
+      clearInterval(timer);
+    }
+    room.attackTimers.clear();
+
+    if (room.statusTimer) {
+      clearInterval(room.statusTimer);
+      room.statusTimer = null;
+    }
+  }
+
+  /**
+   * Distribute team rewards
+   */
+  private async distributeTeamRewards(room: TeamBattleRoom, members: any[]) {
+    const mapConfig = MAP_CONFIG.find(m => m.id === room.mapId);
+    const aliveMembers = members.filter(m => {
+      const rm = room.members.find(rm => rm.characterId.toString() === m._id.toString());
+      return rm?.isAlive;
+    });
+    const validMembers = aliveMembers.length > 0 ? aliveMembers : members;
+
+    let totalExp = 0;
+    let totalStones = 0;
+    for (const monster of MONSTER_CONFIG.filter(m => m.mapId === room.mapId)) {
+      totalExp += monster.expReward;
+      totalStones += monster.stoneReward;
+    }
+
+    const expPerMember = Math.floor(totalExp / validMembers.length);
+    const items: any[] = [];
+
+    for (const member of validMembers) {
+      member.exp += expPerMember;
+
+      if (Math.random() < 0.25) {
+        member.spiritStones += totalStones;
+        items.push({
+          memberId: member._id.toString(),
+          memberName: member.name,
+          type: 'spiritStones',
+          name: `灵石 ×${totalStones}`,
+        });
+      }
+
+      if (mapConfig && mapConfig.equipDropRate && mapConfig.equipDropRate > 0) {
+        for (const monster of MONSTER_CONFIG.filter(m => m.mapId === room.mapId)) {
+          if (Math.random() < 0.3) {
+            const equipDrop = await dropService.generateEquipmentDrop(member._id, mapConfig);
+            if (equipDrop) {
+              items.push({
+                memberId: member._id.toString(),
+                memberName: member.name,
+                type: equipDrop.type,
+                id: equipDrop.id,
+                name: equipDrop.name,
+                quality: equipDrop.quality,
+              });
+            }
+          }
+        }
+      }
+
+      // ── Pill drops (pill maps only) ──
+      if (mapConfig && mapConfig.pillDropRate && mapConfig.pillDropRate > 0) {
+        for (const monster of MONSTER_CONFIG.filter(m => m.mapId === room.mapId)) {
+          if (Math.random() < mapConfig.pillDropRate) {
+            const pill = dropService.generatePillDrop(mapConfig.pillQualityRatio as Record<string, number>);
+            if (pill) {
+              items.push({
+                memberId: member._id.toString(),
+                memberName: member.name,
+                type: pill.type,
+                name: pill.name,
+                quality: pill.quality,
+                quantity: pill.quantity,
+              });
+              // Store in character inventory
+              const current = member.pillInventory?.get(pill.name) || 0;
+              member.pillInventory!.set(pill.name, current + pill.quantity);
+            }
+          }
+        }
+      }
+
+      // ── Skill / 功法 drops (all maps) ──
+      if (mapConfig && mapConfig.skillDropRate && mapConfig.skillDropRate > 0) {
+        for (const monster of MONSTER_CONFIG.filter(m => m.mapId === room.mapId)) {
+          if (Math.random() < mapConfig.skillDropRate) {
+            const skill = await dropService.generateSkillDrop(member._id, mapConfig.skillQualityRatio as Record<string, number>);
+            if (skill) {
+              items.push({
+                memberId: member._id.toString(),
+                memberName: member.name,
+                type: skill.type,
+                name: skill.name,
+                quality: skill.quality,
+                quantity: skill.quantity,
+              });
+            }
+          }
+        }
+      }
+
+      await member.save();
+    }
+
+    return {
+      expPerMember,
+      totalStones,
+      items,
+      memberCount: validMembers.length,
+    };
+  }
+
+  /**
+   * Set team target monster (leader's focus target)
+   */
+  setTargetMonster(teamId: string, characterId: string, monsterId: number): boolean {
+    const room = this.rooms.get(teamId);
+    if (!room || room.finished) return false;
+    room.targetMonsterId = monsterId;
+    return true;
+  }
+
+  /**
+   * Get room state
+   */
+  getRoom(teamId: string): TeamBattleRoom | undefined {
+    return this.rooms.get(teamId);
+  }
+
+  /**
+   * Clean up a room
+   */
+  cleanupRoom(teamId: string) {
+    const room = this.rooms.get(teamId);
+    if (room) {
+      this.stopAllTimers(room);
+      this.rooms.delete(teamId);
+    }
+  }
+
+  /**
+   * Restart battle after victory — resets room with fresh monsters and member states.
+   * Only the team leader can call this.
+   */
+  async restartBattle(teamId: string, leaderId: mongoose.Types.ObjectId) {
+    const room = this.rooms.get(teamId);
+    if (!room) throw new AppError(8001, '战斗房间不存在');
+    if (!room.finished) throw new AppError(8005, '当前战斗尚未结束');
+    if (!room.victory) throw new AppError(8006, '只有胜利后才能再次挑战');
+
+    const team = await TeamRoom.findById(new mongoose.Types.ObjectId(teamId));
+    if (!team) throw new AppError(8003, '队伍不存在');
+
+    // Only leader can restart
+    if (team.leaderId.toString() !== leaderId.toString()) {
+      throw new AppError(8007, '只有队长可以发起再次挑战');
+    }
+
+    // Check and deduct stamina for all members
+    const members = await Character.find({ _id: { $in: team.members } });
+    for (const member of members) {
+      if (member.stamina < 5) {
+        throw new AppError(7002, `队员 ${member.name} 体力不足`);
+      }
+    }
+    for (const member of members) {
+      member.stamina -= 5;
+      await member.save();
+    }
+
+    // Cancel cleanup timer
+    if (room.cleanupTimer) {
+      clearTimeout(room.cleanupTimer);
+      room.cleanupTimer = null;
+    }
+
+    // Stop old battle timers
+    this.stopAllTimers(room);
+
+    // Rebuild monsters — wave 1 only
+    room.currentWave = 1;
+    const mapConfig = MAP_CONFIG.find(m => m.id === room.mapId);
+    const wave1Ids = mapConfig?.waves?.[1] as number[] | undefined;
+    if (!wave1Ids || wave1Ids.length === 0) throw new AppError(7003, '该地图没有怪物');
+    room.monsters = buildMonsterStates(MONSTER_CONFIG.filter(m => wave1Ids.includes(m.id)));
+
+    // Rebuild member states with fresh attributes
+    const newMemberStates: TeamMemberBattleState[] = [];
+    for (const member of members) {
+      const attrs = await attributeService.getEffectiveAttributes(member._id);
+      const passiveEffects = await attributeService.getPassiveEffects(member._id);
+
+      const playerState = buildPlayerState(attrs, member, passiveEffects, false);
+
+      // Apply pill buffs
+      const attrsDoc = await Attribute.findOne({ characterId: member._id });
+      if (attrsDoc?.pillBuff) {
+        if (attrsDoc.pillBuff.hpRegen) {
+          playerState.regenPct = Math.max(playerState.regenPct, attrsDoc.pillBuff.hpRegen);
+        }
+        if (attrsDoc.pillBuff.defenseBoost) {
+          playerState.dmgReduction = Math.max(playerState.dmgReduction, attrsDoc.pillBuff.defenseBoost);
+        }
+      }
+      if (member.shield > 0) {
+        playerState.shield = member.shield;
+      }
+
+      // 龙涎丹/浩元丹/金鼎丹/辟邪丹: check active buffs for battle-start effects
+      const tbNow = new Date();
+      const tbActiveBuffs = (member.pillBuffs || []).filter((b: any) => b.expiresAt > tbNow);
+      for (const buff of tbActiveBuffs) {
+        if (buff.effect?.reviveHpPct) {
+          playerState.autoRescuePct = Math.max(playerState.autoRescuePct, buff.effect.reviveHpPct);
+        }
+        if (buff.effect?.shieldBattlePct) {
+          playerState.shield = Math.floor(playerState.maxHp * buff.effect.shieldBattlePct);
+        }
+        if (buff.effect?.battleHpCostPct && buff.effect?.battleAtkBoostPct) {
+          const cost = Math.floor(playerState.maxHp * buff.effect.battleHpCostPct);
+          playerState.hp = Math.max(1, playerState.hp - cost);
+          playerState.attack = Math.floor(playerState.attack * (1 + buff.effect.battleAtkBoostPct));
+          playerState.baseAttack = Math.floor(playerState.baseAttack * (1 + buff.effect.battleAtkBoostPct));
+        }
+      }
+
+      // Get equipped skills
+      const skillStates: SkillState[] = [];
+      if (member.equippedSkills && member.equippedSkills.length > 0) {
+        const skills = await Skill.find({ _id: { $in: member.equippedSkills } });
+        skills.forEach((s: any, idx: number) => {
+          const config = (ALL_SKILLS as any)[s.skillName as string];
+          if (!config || config.type !== 'active') return;
+          const rarityData = config.damageByRarity?.[s.rarity as string];
+          if (!rarityData) return;
+          skillStates.push({
+            index: idx,
+            name: s.skillName,
+            rarity: s.rarity,
+            cooldown: rarityData.cooldown,
+            remainingCooldown: 0,
+            type: 'active',
+          });
+        });
+      }
+
+      newMemberStates.push({
+        characterId: member._id,
+        name: member.name,
+        playerState,
+        skills: skillStates,
+        passiveSkills: passiveEffects.map((pe: any) => ({
+          name: pe.name,
+          rarity: pe.rarity,
+        })),
+        isAlive: true,
+        lastSkillUsed: null,
+        totalDamage: 0,
+        totalHealing: 0,
+        totalShielded: 0,
+      });
+    }
+    room.members = newMemberStates;
+
+    // Reset room state
+    room.finished = false;
+    room.victory = false;
+    room.battleEndData = undefined;
+    room.targetMonsterId = null;
+
+    // Restart attack timers for each member
+    for (const member of room.members) {
+      const interval = this.getAttackInterval(member.playerState.speed);
+      const timer = setInterval(() => {
+        this.entityAttack(teamId, 'player', member.characterId.toString());
+      }, interval);
+      room.attackTimers.set(`player:${member.characterId}`, timer);
+    }
+
+    // Restart attack timers for each monster
+    for (const monster of room.monsters) {
+      const interval = this.getAttackInterval(monster.speed);
+      const timer = setInterval(() => {
+        this.entityAttack(teamId, 'monster', String(monster.id));
+      }, interval);
+      room.attackTimers.set(`monster:${monster.id}`, timer);
+    }
+
+    // Restart status tick timer
+    room.statusTimer = setInterval(() => {
+      this.processStatusTick(teamId);
+    }, 1000);
+
+    // Broadcast new battle to all team members
+    const io = getIO();
+    io.to(`team:${teamId}`).emit('team:battleStarted', {
+      teamId,
+      mapId: room.mapId,
+      currentWave: room.currentWave,
+      monsters: this.serializeMonsters(room.monsters),
+      members: this.serializeMembers(room.members),
+    });
+  }
+
+  public serializeMonsters(monsters: MonsterState[]) {
+    return monsters.map(m => ({
+      id: m.id,
+      name: m.name,
+      hp: Math.max(0, Math.floor(m.hp)),
+      maxHp: m.maxHp,
+      attack: m.attack,
+      defense: m.defense,
+      speed: m.speed,
+      critRate: m.critRate,
+      shield: Math.floor(m.shield),
+      burnRemaining: m.burnRemaining,
+      healBlocked: m.healBlocked,
+    }));
+  }
+
+  public serializeMembers(members: TeamMemberBattleState[]) {
+    return members.map((m, idx) => ({
+      index: idx,
+      characterId: m.characterId.toString(),
+      name: m.name,
+      hp: Math.max(0, Math.floor(m.playerState.hp)),
+      maxHp: m.playerState.maxHp,
+      attack: m.playerState.attack,
+      defense: m.playerState.defense,
+      speed: m.playerState.speed,
+      critRate: m.playerState.critRate,
+      shield: Math.floor(m.playerState.shield),
+      monsterBurnRemaining: m.playerState.monsterBurnRemaining || 0,
+      healBlocked: m.playerState.healBlocked || false,
+      isAlive: m.isAlive,
+      lastSkillUsed: m.lastSkillUsed,
+      skills: m.skills.map(s => ({
+        index: s.index,
+        name: s.name,
+        rarity: s.rarity,
+        cooldown: s.cooldown,
+        remainingCooldown: s.remainingCooldown,
+        type: s.type,
+      })),
+      passiveSkills: m.passiveSkills,
+      buffs: (m.playerState.buffs || []).map((b: any) => ({
+        name: b.name,
+        type: b.type,
+        duration: b.duration,
+      })),
+    }));
+  }
+}
+
+export const teamBattleService = new TeamBattleService();

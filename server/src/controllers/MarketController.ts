@@ -1,0 +1,68 @@
+import { Request, Response, NextFunction } from 'express';
+import { marketService } from '../services';
+import { requireCharacter } from '../utils';
+
+export class MarketController {
+  async listItem(req: Request, res: Response, next: NextFunction) {
+    try {
+      const characterId = (await requireCharacter(req.user!.userId))._id;
+      const { itemType, itemId, quantity, price } = req.body;
+      const result = await marketService.listItem(characterId, itemType, itemId, quantity || 1, price);
+      res.json({ code: 0, message: '上架成功', data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async cancel(req: Request, res: Response, next: NextFunction) {
+    try {
+      const characterId = (await requireCharacter(req.user!.userId))._id;
+      const { listingId } = req.body;
+      const result = await marketService.cancelListing(characterId, listingId);
+      res.json({ code: 0, message: '下架成功', data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async buy(req: Request, res: Response, next: NextFunction) {
+    try {
+      const characterId = (await requireCharacter(req.user!.userId))._id;
+      const { listingId, quantity } = req.body;
+      const result = await marketService.buyItem(characterId, listingId, quantity);
+      res.json({ code: 0, message: '购买成功', data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async listings(req: Request, res: Response, next: NextFunction) {
+    try {
+      await requireCharacter(req.user!.userId);
+      const { itemType, quality, search, page, pageSize } = req.query;
+      const result = await marketService.getListings({
+        itemType: itemType as string,
+        quality: quality as string,
+        search: search as string,
+        page: page ? parseInt(page as string) : undefined,
+        pageSize: pageSize ? parseInt(pageSize as string) : undefined,
+      });
+      res.json({ code: 0, message: '成功', data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async myListings(req: Request, res: Response, next: NextFunction) {
+    try {
+      const characterId = (await requireCharacter(req.user!.userId))._id;
+      const result = await marketService.getMyListings(characterId);
+      res.json({ code: 0, message: '成功', data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+}
+
+export const marketController = new MarketController();

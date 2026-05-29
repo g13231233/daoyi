@@ -1,0 +1,1 @@
+{"version":3,"file":"Counter.d.ts","sourceRoot":"","sources":["../../src/models/Counter.ts"],"names":[],"mappings":"AAAA,OAAO,QAAoB,MAAM,UAAU,CAAC;AAE5C,MAAM,WAAW,QAAQ;IACvB,GAAG,EAAE,MAAM,CAAC;IACZ,GAAG,EAAE,MAAM,CAAC;CACb;AAOD,eAAO,MAAM,OAAO;;;;OAAqD,CAAC"}
