@@ -137,7 +137,7 @@ onMounted(() => {
         <span class="text-xs font-bold text-depth-300 tracking-wider">收集进度</span>
         <span class="text-xs text-depth-400">{{ ownedCount }} / {{ totalCount }}</span>
       </div>
-      <div class="relative h-3 rounded-sm overflow-hidden" style="background: rgba(255,255,255,0.05)">
+      <div class="relative h-3 rounded-sm overflow-hidden" style="background: rgba(var(--color-overlay-rgb), 0.05)">
         <div
           class="h-full rounded-sm transition-all duration-500"
           :style="{
@@ -243,9 +243,9 @@ onMounted(() => {
     <!-- 称号详情弹窗 -->
     <Teleport to="body">
       <div v-if="selectedTitle" class="fixed inset-0 z-50 flex items-center justify-center p-4"
-           style="background: rgba(5,5,8,0.85)" @click.self="closeDetail">
+           style="background: var(--bg-modal-overlay)" @click.self="closeDetail">
         <div class="w-full max-w-sm animate-fade-in overflow-hidden rounded-lg border border-white/[0.08]"
-             :style="{ background: 'linear-gradient(160deg, rgba(17,17,24,0.98) 0%, rgba(10,10,15,0.99) 100%)' }" @click.stop>
+             :style="{ background: 'var(--bg-modal-content)' }" @click.stop>
           <div class="p-5">
             <div class="flex items-start justify-between mb-4">
               <div>
@@ -257,14 +257,14 @@ onMounted(() => {
               <button class="w-6 h-6 flex items-center justify-center text-depth-400 hover:text-depth-200" @click="closeDetail">✕</button>
             </div>
 
-            <div class="mb-3 p-3 rounded-lg" style="background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.04)">
+            <div class="mb-3 p-3 rounded-lg" style="background: var(--bg-section); border: var(--border-section)">
               <div class="text-[10px] font-bold tracking-wider text-depth-400 mb-2">属性加成</div>
               <div class="text-xs text-depth-200">
                 {{ formatEffects(selectedTitle.effects) }}
               </div>
             </div>
 
-            <div class="p-3 rounded-lg" style="background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.04)">
+            <div class="p-3 rounded-lg" style="background: var(--bg-section); border: var(--border-section)">
               <div class="text-[10px] font-bold tracking-wider text-depth-400 mb-2">时效</div>
               <div class="text-xs text-depth-200">
                 {{ selectedTitle.type === 'permanent' ? '永久' : (selectedTitle.owned ? '剩余 ' + formatTimeRemaining(selectedTitle.expiresAt) : (selectedTitle.duration ? (selectedTitle.duration / 86400) + '天' : '限时')) }}

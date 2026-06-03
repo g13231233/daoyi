@@ -100,7 +100,7 @@ const previewMonster = computed(() => {
     burnRemaining: 0,
     healBlocked: false,
     passives: (raw.passives || []).map((name: string) => ({ name, rarity: raw.rarity || '蓝色' })),
-    activeSkills: [],
+    activeSkills: raw.activeSkill ? [{ name: raw.activeSkill.name, rarity: raw.activeSkill.rarity, remainingCooldown: 0 }] : [],
   }
 })
 
@@ -147,6 +147,15 @@ function processDamageFloats(dns: any[]) {
       }
       continue
     }
+    // Status text (value=0 with label): 禁疗!, 灼烧, 寒蚀!, 木灵 等
+    if (dn.value <= 0 && dn.label) {
+      const mIdx = monsters.value.findIndex((m: any) => m.id === dn.target)
+      const tgt: 'player' | 'monster' = dn.target === -1 ? 'player' : 'monster'
+      const tgtIdx = dn.target === -1 ? 0 : mIdx >= 0 ? mIdx : 0
+      const st = dn.type === 'regen' ? 'heal' : dn.type
+      addFloat(dn.label, st, tgt, tgtIdx)
+      continue
+    }
     if (dn.value <= 0) continue
     const mIdx = monsters.value.findIndex((m: any) => m.id === dn.target)
 
@@ -157,7 +166,12 @@ function processDamageFloats(dns: any[]) {
         addFloat(`${dn.value}`, 'player_attack', 'monster', mIdx >= 0 ? mIdx : 0)
       }
     } else if (dn.type === 'monster_attack' && dn.value > 0) {
-      addFloat(`${dn.value}`, 'monster_attack', 'player', 0)
+      const prefix = dn.label ? `${dn.label} ` : ''
+      if (dn.isCrit) {
+        addFloat(`${prefix}暴击 ${dn.value}`, 'crit', 'player', 0)
+      } else {
+        addFloat(`${prefix}${dn.value}`, 'monster_attack', 'player', 0)
+      }
     } else if (dn.type === 'skill' && dn.value > 0) {
       addFloat(`${dn.label || ''} ${dn.value}`.trim(), 'skill', 'monster', mIdx >= 0 ? mIdx : 0)
     } else if (dn.type === 'burn' && dn.value > 0) {
@@ -228,7 +242,7 @@ async function startFloor() {
     activeFloats.value = []
     tickLoop()
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '启动失败', 'error')
+    ui.showToast(e?.message || '启动失败', 'error')
   }
 }
 
@@ -290,7 +304,7 @@ async function endFloor(victory: boolean) {
       await characterStore.fetchCharacter()
     }
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '结算失败', 'error')
+    ui.showToast(e?.message || '结算失败', 'error')
   }
 }
 
@@ -431,6 +445,10 @@ function nextFloor() {
                   <span class="tower-result__reward-label">灵石</span>
                   <span class="tower-result__reward-value--gold">+{{ battleResult.rewards.spiritStones.toLocaleString() }}</span>
                 </div>
+                <div v-if="battleResult.rewards.jade" class="tower-result__reward-row">
+                  <span class="tower-result__reward-label">仙玉</span>
+                  <span class="text-[#c084fc] font-bold">+{{ battleResult.rewards.jade }}</span>
+                </div>
               </div>
 
               <div v-else class="tower-result__defeat-text">
@@ -478,8 +496,8 @@ function nextFloor() {
   align-items: center;
   justify-content: space-between;
   padding: 10px 14px;
-  background: linear-gradient(160deg, rgba(17, 17, 24, 0.95) 0%, rgba(10, 10, 15, 0.98) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.04);
+  background: var(--bg-modal-content);
+  border: var(--border-section);
   border-radius: 0.5rem;
   gap: 8px;
 }
@@ -493,9 +511,9 @@ function nextFloor() {
   border-radius: 999px; font-weight: 500;
 }
 .tower-topbar__status.status--待战 {
-  background: rgba(255,255,255,0.03);
-  border: 1px solid rgba(255,255,255,0.06);
-  color: rgba(255,255,255,0.4);
+  background: rgba(var(--color-overlay-rgb), 0.03);
+  border: var(--border-section-strong);
+  color: rgba(var(--color-overlay-rgb), 0.4);
 }
 .tower-topbar__status.status--战斗中 {
   background: rgba(110,231,183,0.1);
@@ -535,7 +553,7 @@ function nextFloor() {
   line-height: 1;
 }
 .tower-topbar__floor-label {
-  font-size: 12px; color: rgba(255,255,255,0.3);
+  font-size: 12px; color: rgba(var(--color-overlay-rgb), 0.3);
   margin-left: 2px;
 }
 .tower-topbar__boss-badge {
@@ -553,9 +571,9 @@ function nextFloor() {
   border-radius: 6px;
   font-size: 10px;
   font-weight: 600;
-  border: 1px solid rgba(255,255,255,0.08);
-  background: rgba(255,255,255,0.03);
-  color: rgba(255,255,255,0.35);
+  border: 1px solid var(--border-subtle-3);
+  background: rgba(var(--color-overlay-rgb), 0.03);
+  color: rgba(var(--color-overlay-rgb), 0.35);
   cursor: pointer;
   transition: all 0.2s;
   font-family: inherit;
@@ -572,8 +590,8 @@ function nextFloor() {
   border-color: rgba(110,231,183,0.35);
 }
 .auto-toggle:not(.auto-toggle--on):hover {
-  background: rgba(255,255,255,0.06);
-  color: rgba(255,255,255,0.5);
+  background: rgba(var(--color-overlay-rgb), 0.06);
+  color: rgba(var(--color-overlay-rgb), 0.5);
 }
 
 
@@ -581,8 +599,8 @@ function nextFloor() {
 .tower-arena {
   position: relative;
   border-radius: 0.5rem;
-  background: linear-gradient(160deg, rgba(17, 17, 24, 0.95) 0%, rgba(10, 10, 15, 0.98) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.04);
+  background: var(--bg-modal-content);
+  border: var(--border-section);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
   padding: 28px 16px;
   margin-top: 8px;
@@ -716,7 +734,7 @@ function nextFloor() {
   align-items: center;
   justify-content: center;
   z-index: 50;
-  background: rgba(5, 5, 8, 0.88);
+  background: var(--bg-modal-overlay);
   backdrop-filter: blur(8px);
   animation: result-fade-in 0.3s ease;
 }
@@ -734,8 +752,8 @@ function nextFloor() {
   justify-content: center;
   border: none;
   border-radius: 4px;
-  background: rgba(255,255,255,0.04);
-  color: rgba(255,255,255,0.3);
+  background: rgba(var(--color-overlay-rgb), 0.04);
+  color: rgba(var(--color-overlay-rgb), 0.3);
   font-size: 14px;
   cursor: pointer;
   transition: all 0.2s;
@@ -743,11 +761,11 @@ function nextFloor() {
   font-family: inherit;
 }
 .tower-result__close:hover {
-  background: rgba(255,255,255,0.08);
-  color: rgba(255,255,255,0.6);
+  background: rgba(var(--color-overlay-rgb), 0.08);
+  color: rgba(var(--color-overlay-rgb), 0.6);
 }
 .tower-result__inner {
-  background: linear-gradient(160deg, rgba(17, 17, 24, 0.95) 0%, rgba(10, 10, 15, 0.98) 100%);
+  background: var(--bg-modal-content);
   border-radius: 12px;
   padding: 32px 40px;
   min-width: 300px;
@@ -778,11 +796,11 @@ function nextFloor() {
   display: flex; justify-content: space-between;
   padding: 4px 0; font-size: 13px;
 }
-.tower-result__reward-label { color: rgba(255,255,255,0.4); }
+.tower-result__reward-label { color: rgba(var(--color-overlay-rgb), 0.4); }
 .tower-result__reward-value--exp { color: #6ee7b7; font-weight: 600; }
 .tower-result__reward-value--gold { color: #d4a574; font-weight: 600; }
 .tower-result__reduced-hint { font-size: 11px; color: rgba(251,146,60,0.6); text-align: center; margin-bottom: 8px; letter-spacing: 0.03em; }
-.tower-result__defeat-text { color: rgba(255,255,255,0.4); font-size: 13px; margin-bottom: 16px; }
+.tower-result__defeat-text { color: rgba(var(--color-overlay-rgb), 0.4); font-size: 13px; margin-bottom: 16px; }
 .tower-result__actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
 
 @keyframes result-fade-in {
@@ -795,8 +813,8 @@ function nextFloor() {
   margin-top: 8px;
   display: flex; flex-direction: column; gap: 12px;
   padding: 20px;
-  background: linear-gradient(160deg, rgba(17, 17, 24, 0.95) 0%, rgba(10, 10, 15, 0.98) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.04);
+  background: var(--bg-modal-content);
+  border: var(--border-section);
   border-radius: 0.5rem;
   text-align: center;
 }
@@ -819,21 +837,21 @@ function nextFloor() {
   border-color: rgba(110,231,183,0.3);
 }
 .tower-btn--secondary {
-  background: rgba(255,255,255,0.03);
-  border: 1px solid rgba(255,255,255,0.06);
-  color: rgba(255,255,255,0.5);
+  background: rgba(var(--color-overlay-rgb), 0.03);
+  border: var(--border-section-strong);
+  color: rgba(var(--color-overlay-rgb), 0.5);
 }
 .tower-btn--secondary:hover {
-  background: rgba(255,255,255,0.06);
-  color: rgba(255,255,255,0.7);
+  background: rgba(var(--color-overlay-rgb), 0.06);
+  color: rgba(var(--color-overlay-rgb), 0.7);
 }
 .tower-btn--ghost {
   background: transparent;
   border: 1px solid transparent;
-  color: rgba(255,255,255,0.3);
+  color: rgba(var(--color-overlay-rgb), 0.3);
 }
 .tower-btn--ghost:hover {
-  color: rgba(255,255,255,0.5);
+  color: rgba(var(--color-overlay-rgb), 0.5);
 }
 .tower-btn--large {
   padding: 12px 32px;

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { QUALITY_HEX } from '../../utils/constants'
+import { computed, ref, watch, onUnmounted } from 'vue'
+import { QUALITY_HEX, getEquipImage, ITEM_QUALITIES } from '../../utils/constants'
 import { useCharacterStore } from '../../stores/character'
 
 const props = defineProps<{
@@ -13,6 +13,35 @@ const emit = defineEmits<{
   goBack: []
   restart: []
 }>()
+
+// 3秒自动再次挑战（与通天塔模式一致）
+const countdown = ref(0)
+let timer: ReturnType<typeof setInterval> | null = null
+
+function cancelTimer() {
+  if (timer !== null) { clearInterval(timer); timer = null }
+  countdown.value = 0
+}
+
+watch(() => props.result, (res) => {
+  cancelTimer()
+  if (res?.victory) {
+    countdown.value = 3
+    const deadline = Date.now() + 3000
+    timer = setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
+      countdown.value = remaining
+      if (remaining <= 0) {
+        cancelTimer()
+        emit('restart')
+      }
+    }, 200)
+  }
+}, { immediate: true })
+
+onUnmounted(() => {
+  cancelTimer()
+})
 
 const characterStore = useCharacterStore()
 
@@ -30,6 +59,10 @@ const myItems = computed(() => {
   })
 })
 
+function itemQuality(item: any): string | undefined {
+  return item.quality || ITEM_QUALITIES[item.name]
+}
+
 function itemColor(quality?: string): string {
   return quality ? (QUALITY_HEX[quality] || '#d1d5db') : '#d1d5db'
 }
@@ -38,6 +71,16 @@ function itemGlow(quality?: string): string {
   if (!quality) return 'transparent'
   const c = QUALITY_HEX[quality]
   return c || 'transparent'
+}
+
+function dropIconStyle(item: any) {
+  const q = itemQuality(item)
+  const qColor = QUALITY_HEX[q || ''] || '#d1d5db'
+  return {
+    borderColor: qColor,
+    backgroundImage: `url(${getEquipImage(item.name)})`,
+    boxShadow: `0 0 12px ${qColor}33`,
+  }
 }
 </script>
 
@@ -73,8 +116,11 @@ function itemGlow(quality?: string): string {
             <span>掉落物品</span>
             <span class="battle-result__drops-line"></span>
           </div>
-          <div v-for="(item, i) in myItems" :key="i" class="battle-result__drop-item">
-            <span class="battle-result__drop-name" :style="{ color: itemColor(item.quality) }">{{ item.name }}</span>
+          <div class="battle-result__drop-grid">
+            <div v-for="(item, i) in myItems" :key="i" class="battle-result__drop-card">
+              <div class="battle-result__drop-icon" :style="dropIconStyle(item)"></div>
+              <span class="battle-result__drop-name" :style="{ color: itemColor(itemQuality(item)) }">{{ item.name }}</span>
+            </div>
           </div>
         </div>
       </div>
@@ -85,7 +131,7 @@ function itemGlow(quality?: string): string {
 
       <div class="battle-result__actions">
         <button v-if="victory" class="btn-primary btn-sm" @click="emit('restart')">
-          再次挑战
+          {{ countdown > 0 ? `再次挑战 (${countdown}s)` : '再次挑战' }}
         </button>
         <button class="btn-secondary btn-sm" @click="emit('goBack')">
           返回地图
@@ -103,12 +149,12 @@ function itemGlow(quality?: string): string {
   align-items: center;
   justify-content: center;
   z-index: 50;
-  background: rgba(5, 5, 8, 0.88);
+  background: var(--bg-modal-overlay);
   backdrop-filter: blur(8px);
   animation: result-fade-in 0.3s ease;
 }
 .battle-result__inner {
-  background: linear-gradient(160deg, rgba(17, 17, 24, 0.95) 0%, rgba(10, 10, 15, 0.98) 100%);
+  background: var(--bg-modal-content);
   border-radius: 12px;
   padding: 32px 40px;
   min-width: 300px;
@@ -145,15 +191,15 @@ function itemGlow(quality?: string): string {
   font-size: 13px;
 }
 .battle-result__reward-row--bonus { opacity: 0.6; font-size: 11px; }
-.battle-result__reward-label { color: rgba(255,255,255,0.4); }
+.battle-result__reward-label { color: rgba(var(--color-overlay-rgb), 0.4); }
 .battle-result__reward-value--exp { color: #6ee7b7; font-weight: 600; }
 .battle-result__reward-value--gold { color: #d4a574; font-weight: 600; }
 
-/* === Drops section — centered, calligraphy ink style === */
+/* === Drops section — image grid style === */
 .battle-result__drops {
   margin-top: 16px;
   padding-top: 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.04);
+  border-top: 1px solid rgba(var(--color-overlay-rgb), 0.04);
 }
 .battle-result__drops-title {
   display: flex;
@@ -161,7 +207,7 @@ function itemGlow(quality?: string): string {
   gap: 12px;
   margin-bottom: 14px;
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.3);
+  color: rgba(var(--color-overlay-rgb), 0.3);
   letter-spacing: 0.1em;
 }
 .battle-result__drops-line {
@@ -169,22 +215,68 @@ function itemGlow(quality?: string): string {
   height: 1px;
   background: linear-gradient(90deg, transparent, rgba(212, 165, 116, 0.15), rgba(212, 165, 116, 0.25), rgba(212, 165, 116, 0.15), transparent);
 }
-.battle-result__drop-item {
-  text-align: center;
-  padding: 4px 0;
+.battle-result__drop-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: center;
+}
+.battle-result__drop-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 64px;
+  animation: drop-item-in 0.4s ease both;
+}
+.battle-result__drop-card:nth-child(1) { animation-delay: 0s; }
+.battle-result__drop-card:nth-child(2) { animation-delay: 0.08s; }
+.battle-result__drop-card:nth-child(3) { animation-delay: 0.16s; }
+.battle-result__drop-card:nth-child(4) { animation-delay: 0.24s; }
+.battle-result__drop-card:nth-child(5) { animation-delay: 0.32s; }
+.battle-result__drop-card:nth-child(6) { animation-delay: 0.4s; }
+.battle-result__drop-card:nth-child(7) { animation-delay: 0.48s; }
+.battle-result__drop-card:nth-child(8) { animation-delay: 0.56s; }
+.battle-result__drop-icon {
+  width: 54px;
+  height: 54px;
+  border: 2px solid;
+  border-radius: 8px;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-color: rgba(255, 255, 255, 0.03);
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+  cursor: default;
+}
+.battle-result__drop-icon:hover {
+  transform: scale(1.12);
+  box-shadow: 0 0 20px currentColor !important;
 }
 .battle-result__drop-name {
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 500;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  text-shadow: 0 0 8px transparent;
   transition: text-shadow 0.3s;
-  text-shadow: 0 0 12px transparent;
 }
-.battle-result__drop-name:hover {
-  text-shadow: 0 0 14px currentColor;
+.battle-result__drop-card:hover .battle-result__drop-name {
+  text-shadow: 0 0 10px currentColor;
 }
 
-.battle-result__defeat-text { color: rgba(255,255,255,0.4); font-size: 13px; margin-bottom: 16px; }
+@keyframes drop-item-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.battle-result__defeat-text { color: rgba(var(--color-overlay-rgb), 0.4); font-size: 13px; margin-bottom: 16px; }
 .battle-result__actions { display: flex; gap: 10px; justify-content: center; }
 
 @keyframes result-fade-in {

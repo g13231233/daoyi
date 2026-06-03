@@ -236,12 +236,12 @@ function handleRetreat() {
 .battle-arena {
   position: relative;
   border-radius: 0.5rem;
-  background: linear-gradient(160deg, rgba(17, 17, 24, 0.95) 0%, rgba(10, 10, 15, 0.98) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.04);
+  background: var(--bg-modal-content);
+  border: var(--border-section);
   box-shadow: 0 2px 8px rgba(0,0,0,0.4);
-  padding: 20px 16px;
+  padding: 20px 16px 4px;
   overflow: hidden;
-  min-height: 420px;
+  min-height: 320px;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -273,10 +273,13 @@ function handleRetreat() {
   position: relative;
   z-index: 2;
   display: flex;
-  align-items: flex-start;
+  align-items: flex-end;
   justify-content: center;
-  gap: 12px;
+  gap: 6px;
   flex-wrap: wrap;
+  align-content: flex-end;
+  flex: none;
+  height: 200px;
 }
 
 /* === VS divider === */
@@ -312,7 +315,7 @@ function handleRetreat() {
   flex-direction: row;
   justify-content: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 4px;
 }
 .battle-arena__player-area .entity-cell {
   flex: 0 0 auto;

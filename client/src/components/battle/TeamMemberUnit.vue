@@ -20,18 +20,24 @@ const displayName = computed(() => {
   return props.member.name
 })
 
-const negativeTypes = new Set(['burn', 'heal_block', 'poison', 'weakness', 'slow', 'curse'])
+const negativeTypes = new Set(['burn', 'heal_block', 'poison', 'weakness', 'slow', 'curse', 'vulnerability', 'hp_cost'])
 
 const statusEffects = computed(() => {
   const effects: { type: string; name: string; value?: number; duration?: number }[] = []
   if (props.member.shield > 0) effects.push({ type: 'shield', name: '护盾', value: Math.floor(props.member.shield) })
   if (props.member.monsterBurnRemaining > 0) effects.push({ type: 'burn', name: '灼烧', duration: props.member.monsterBurnRemaining })
   if (props.member.healBlocked) effects.push({ type: 'heal_block', name: '禁疗' })
+  // Monster 玄冰天诀 debuffs on player
+  if (props.member.monsterDebuffRemaining && props.member.monsterDebuffRemaining > 0) {
+    if (props.member.monsterSlowPct > 0) effects.push({ type: 'slow', name: '寒蚀·减速', duration: props.member.monsterDebuffRemaining })
+    if (props.member.monsterVulnPct > 0) effects.push({ type: 'vulnerability', name: '寒蚀·易伤', duration: props.member.monsterDebuffRemaining })
+  }
   if (props.member.buffs) {
     for (const b of props.member.buffs) {
       if (b.type === 'attackBoost') effects.push({ type: 'attack_boost', name: b.name })
       if (b.type === 'regen') effects.push({ type: 'regen', name: b.name })
       if (b.type === 'speedBoost') effects.push({ type: 'speed_boost', name: b.name })
+      if (b.type === 'hpCost') effects.push({ type: 'hp_cost', name: b.name })
     }
   }
   return effects
@@ -75,9 +81,9 @@ const negativeEffects = computed(() => statusEffects.value.filter(s => negativeT
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   padding: 6px 14px 8px;
-  min-width: 140px;
+  min-width: 130px;
 }
 .team-member-unit--dead {
   opacity: 0.35;
@@ -91,7 +97,7 @@ const negativeEffects = computed(() => statusEffects.value.filter(s => negativeT
   width: 200px;
   height: 18px;
   border-radius: 3px;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--color-overlay-rgb), 0.04);
   border: 1px solid rgba(220, 76, 60, 0.15);
   overflow: hidden;
 }
@@ -107,7 +113,7 @@ const negativeEffects = computed(() => statusEffects.value.filter(s => negativeT
   position: absolute;
   top: 0; left: 0; right: 0;
   height: 35%;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(var(--color-overlay-rgb), 0.06);
   border-radius: 3px 3px 0 0;
   pointer-events: none;
 }
@@ -136,8 +142,8 @@ const negativeEffects = computed(() => statusEffects.value.filter(s => negativeT
 .team-member-unit__hp-text {
   flex-shrink: 0;
 }
-.team-member-unit__header { position: relative; display: flex; justify-content: center; align-items: center; width: 100%; min-height: 20px; }
-.team-member-unit__buffs { display: flex; gap: 4px; }
+.team-member-unit__header { position: relative; display: flex; justify-content: center; align-items: center; width: 100%; min-height: 18px; }
+.team-member-unit__buffs { display: flex; gap: 4px; flex-wrap: wrap; }
 .team-member-unit__buffs--left { position: absolute; left: 0; }
 .team-member-unit__buffs--right { position: absolute; right: 0; }
 .team-member-unit__leader {
@@ -145,7 +151,7 @@ const negativeEffects = computed(() => statusEffects.value.filter(s => negativeT
   font-weight: 800;
   color: #d4a574;
 }
-.team-member-unit__dead-tag { font-size: 9px; color: rgba(255,255,255,0.3); }
+.team-member-unit__dead-tag { font-size: 9px; color: rgba(var(--color-overlay-rgb), 0.3); }
 .team-member-unit__status {
   display: inline-flex;
   align-items: center;
@@ -155,7 +161,7 @@ const negativeEffects = computed(() => statusEffects.value.filter(s => negativeT
   font-size: 10px;
   line-height: 1.4;
   cursor: default;
-  border: 1px solid rgba(255,255,255,0.08);
+  border: 1px solid var(--border-subtle-3);
 }
 .status-shield { background: rgba(96,165,250,0.15); border-color: rgba(96,165,250,0.25); color: #60a5fa; }
 .status-burn { background: rgba(212, 165, 116, 0.15); border-color: rgba(212, 165, 116, 0.25); color: #d4a574; }
@@ -163,4 +169,7 @@ const negativeEffects = computed(() => statusEffects.value.filter(s => negativeT
 .status-attack_boost { background: rgba(212, 165, 116, 0.12); border-color: rgba(212, 165, 116, 0.2); color: #d4a574; }
 .status-speed_boost { background: rgba(110, 231, 183, 0.12); border-color: rgba(110, 231, 183, 0.2); color: #6ee7b7; }
 .status-regen { background: rgba(110, 231, 183, 0.15); border-color: rgba(110, 231, 183, 0.25); color: #6ee7b7; }
+.status-slow { background: rgba(148,163,184,0.15); border-color: rgba(148,163,184,0.25); color: #94a3b8; }
+.status-vulnerability { background: rgba(251,146,60,0.15); border-color: rgba(251,146,60,0.25); color: #fb923c; }
+.status-hp_cost { background: rgba(220,76,60,0.15); border-color: rgba(220,76,60,0.25); color: #dc4c3c; }
 </style>

@@ -52,6 +52,11 @@ http.interceptors.response.use(
         window.location.href = '/login'
       }
     }
+    // Normalize 4xx/5xx errors to match the { code, message, data } format
+    // so catch blocks get the Chinese server message instead of axios English text
+    if (error.response?.data) {
+      return Promise.reject(error.response.data)
+    }
     return Promise.reject(error)
   }
 )

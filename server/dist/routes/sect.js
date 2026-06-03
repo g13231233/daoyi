@@ -35,18 +35,20 @@ router.get('/logs', SectController_1.sectController.logs.bind(SectController_1.s
 // 弹劾
 router.post('/impeach', SectController_1.sectController.impeach.bind(SectController_1.sectController));
 router.post('/impeach/vote', SectController_1.sectController.voteImpeach.bind(SectController_1.sectController));
-// 妖兽
-router.get('/beast', SectController_1.sectController.beast.bind(SectController_1.sectController));
-router.post('/beast/challenge', SectController_1.sectController.challengeBeast.bind(SectController_1.sectController));
-router.get('/beast/rankings', SectController_1.sectController.beastRankings.bind(SectController_1.sectController));
-// 宗门战
-router.post('/war/signup', SectController_1.sectController.warSignup.bind(SectController_1.sectController));
-router.get('/war/status', SectController_1.sectController.warStatus.bind(SectController_1.sectController));
-// 藏经阁
-router.post('/exchange-skill', SectController_1.sectController.exchangeSkill.bind(SectController_1.sectController));
-router.post('/meditate', SectController_1.sectController.meditate.bind(SectController_1.sectController));
-router.post('/sutra-draw', SectController_1.sectController.sutraDraw.bind(SectController_1.sectController));
+// 商店
+router.get('/shop', SectController_1.sectController.shopList.bind(SectController_1.sectController));
+router.post('/shop/buy', SectController_1.sectController.buyShopItem.bind(SectController_1.sectController));
 // 排行榜
 router.get('/leaderboard', SectController_1.sectController.leaderboard.bind(SectController_1.sectController));
+// ═══ 宗门工坊 ═══
+router.get('/workshop/info', SectController_1.sectController.workshopInfo.bind(SectController_1.sectController));
+router.post('/workshop/set-price', SectController_1.sectController.workshopSetPrice.bind(SectController_1.sectController));
+router.post('/workshop/upgrade', SectController_1.sectController.workshopUpgrade.bind(SectController_1.sectController));
+router.post('/workshop/decompose', SectController_1.sectController.workshopDecompose.bind(SectController_1.sectController));
+router.post('/workshop/synthesize', SectController_1.sectController.workshopSynthesize.bind(SectController_1.sectController));
+router.post('/workshop/batch-synthesize', SectController_1.sectController.workshopBatchSynthesize.bind(SectController_1.sectController));
+router.post('/workshop/enhance', SectController_1.sectController.workshopEnhance.bind(SectController_1.sectController));
+router.get('/workshop/enchant-materials', SectController_1.sectController.workshopEnchantMaterials.bind(SectController_1.sectController));
+router.post('/workshop/enchant', SectController_1.sectController.workshopEnchant.bind(SectController_1.sectController));
 exports.default = router;
 //# sourceMappingURL=sect.js.map

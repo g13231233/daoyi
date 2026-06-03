@@ -4,7 +4,7 @@ export declare class AttributeService {
     /**
      * Initialize base attributes for a new character
      */
-    initAttributes(characterId: mongoose.Types.ObjectId): Promise<mongoose.Document<unknown, {}, IAttribute, {}, {}> & IAttribute & Required<{
+    initAttributes(characterId: mongoose.Types.ObjectId, gender?: 'male' | 'female'): Promise<mongoose.Document<unknown, {}, IAttribute, {}, {}> & IAttribute & Required<{
         _id: mongoose.Types.ObjectId;
     }> & {
         __v: number;
@@ -29,6 +29,14 @@ export declare class AttributeService {
         critDmg: number;
         dodge: number;
         speed: number;
+        hit: number;
+        fortune: number;
+        lifeSteal: number;
+        controlImmune: number;
+        block: number;
+        thorns: number;
+        penetrate: number;
+        healAmplify: number;
     }>;
     /**
      * Recalculate and save equipment bonuses
@@ -60,6 +68,14 @@ export declare class AttributeService {
         critDmg: number;
         dodge: number;
         speed: number;
+        hit: number;
+        fortune: number;
+        lifeSteal: number;
+        controlImmune: number;
+        block: number;
+        thorns: number;
+        penetrate: number;
+        healAmplify: number;
     }): number;
     /**
      * Get and sync total power to Character model

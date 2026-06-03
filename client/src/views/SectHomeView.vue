@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useCharacterStore } from '../stores/character'
 import { useUiStore } from '../stores/ui'
@@ -7,8 +7,9 @@ import {
   getMySect, getSectList, createSect, getSectInfo,
   applySect, leaveSect, donateToSect, getSectMissions,
   claimSectMission, sectCheckIn, getCheckInStatus,
-  exchangeSectSkill, sutraDraw,
   getSectLogs, getSectLeaderboard,
+  getSectShop, buySectShopItem,
+  upgradeFacility,
 } from '../services/gameApi'
 import { formatNumber } from '../utils/format'
 
@@ -42,10 +43,12 @@ const showLogs = ref(false)
 const showMissions = ref(false)
 const showLeaveConfirm = ref(false)
 const showVeinModal = ref(false)
-const showSutraModal = ref(false)
-const drawing = ref(false)
-const drawResult = ref<{ type: string; name: string; rarity?: string; description?: string } | null>(null)
 const leaderboard: any[] = ref([])
+
+// Shop
+const shopItems: any[] = ref([])
+const showShop = ref(false)
+const buyConfirmItem: any = ref(null)
 
 onMounted(async () => {
   await loadMySect()
@@ -131,7 +134,7 @@ async function handleCreateSect() {
     ui.showToast('创建成功', 'success')
     showCreateModal.value = false
     await loadMySect()
-  } catch (e: any) { ui.showToast(e?.response?.data?.message || '创建失败', 'error') }
+  } catch (e: any) { ui.showToast(e?.message || '创建失败', 'error') }
 }
 
 async function handleApply(sectId: string) {
@@ -143,7 +146,7 @@ async function handleApply(sectId: string) {
     } else {
       ui.showToast('申请已提交，等待审批', 'success')
     }
-  } catch (e: any) { ui.showToast(e?.response?.data?.message || '申请失败', 'error') }
+  } catch (e: any) { ui.showToast(e?.message || '申请失败', 'error') }
 }
 
 async function handleLeave() {
@@ -153,7 +156,7 @@ async function handleLeave() {
     ui.showToast('已退出宗门', 'info')
     inSect.value = false
     await loadSectList()
-  } catch (e: any) { ui.showToast(e?.response?.data?.message || '操作失败', 'error') }
+  } catch (e: any) { ui.showToast(e?.message || '操作失败', 'error') }
 }
 
 async function handleCheckIn() {
@@ -167,7 +170,7 @@ async function handleCheckIn() {
     if (reward?.type === 'spiritStones') msg += ` · 灵石+${reward.value}`
     else if (reward?.type === 'exp') msg += ` · 修为+${reward.value}`
     ui.showToast(msg, 'success')
-  } catch (e: any) { ui.showToast(e?.response?.data?.message || '签到失败', 'error') }
+  } catch (e: any) { ui.showToast(e?.message || '签到失败', 'error') }
 }
 
 async function handleDonate() {
@@ -179,7 +182,7 @@ async function handleDonate() {
     showDonateModal.value = false
     await characterStore.fetchCharacter()
     await loadMissions()
-  } catch (e: any) { ui.showToast(e?.response?.data?.message || '捐献失败', 'error') }
+  } catch (e: any) { ui.showToast(e?.message || '捐献失败', 'error') }
 }
 
 async function handleClaimMission(id: number) {
@@ -189,29 +192,36 @@ async function handleClaimMission(id: number) {
     ui.showToast(`领取成功 · 贡献+${res.data?.contribution || 0}`, 'success')
     await loadMissions()
     await loadSectDetail()
-  } catch (e: any) { ui.showToast(e?.response?.data?.message || '领取失败', 'error') }
+  } catch (e: any) { ui.showToast(e?.message || '领取失败', 'error') }
 }
 
-async function handleExchangeSkill() {
+async function loadShop() {
   if (!sect.value) return
   try {
-    const res: any = await exchangeSectSkill(sect.value._id, 100)
-    ui.showToast(`兑换成功 · 获得 ${res.data?.skillName || '功法'}`, 'success')
-  } catch (e: any) { ui.showToast(e?.response?.data?.message || '兑换失败', 'error') }
+    const res: any = await getSectShop(sect.value._id)
+    shopItems.value = res.data?.items || []
+  } catch { /* ignore */ }
 }
 
-async function handleSutraDraw() {
-  if (!sect.value || drawing.value) return
-  drawing.value = true
-  drawResult.value = null
+async function handleBuyItem(item: any) {
+  if (!sect.value) return
+  buyConfirmItem.value = null
   try {
-    const res: any = await sutraDraw(sect.value._id)
-    drawResult.value = res.data?.reward || null
-    ui.showToast(`抽取成功 · 获得${res.data?.reward?.name || ''}`, 'success')
+    const res: any = await buySectShopItem(sect.value._id, item.id)
+    myContribution.value = res.data?.remainingContribution || (myContribution.value - item.cost)
+    ui.showToast(`购买成功 · 消耗 ${item.cost} 贡献`, 'success')
+    await characterStore.fetchCharacter()
+  } catch (e: any) { ui.showToast(e?.message || '购买失败', 'error') }
+}
+
+async function handleUpgradeVein() {
+  if (!sect.value) return
+  try {
+    await upgradeFacility(sect.value._id, 'spiritualVein')
+    ui.showToast('灵脉升级成功', 'success')
+    await loadSectDetail()
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '抽取失败', 'error')
-  } finally {
-    drawing.value = false
+    ui.showToast(e?.message || '升级失败', 'error')
   }
 }
 
@@ -282,7 +292,11 @@ function onSearchInput() {
             <div class="flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] text-depth-400">
               <span>宗主：{{ members.find((m: any) => m.role === 'leader')?.name || '未知' }}</span>
               <span>职位：<span class="text-gold-400">{{ roleLabel(myRole) }}</span></span>
-              <span>成员 {{ members.length }}/{{ sect.maxMembers }}</span>
+            </div>
+            <div class="mt-1.5 flex items-center gap-1.5 text-[11px]">
+              <span class="text-depth-500">宗门资金</span>
+              <span class="text-gold-400 font-medium">{{ formatNumber(sectDetail?.spiritStones || 0) }}</span>
+              <span class="text-depth-600">灵石</span>
             </div>
             <div v-if="sectDetail?.declaration" class="mt-1.5 text-[11px] text-depth-500 italic border-l-2 border-gold-400/30 pl-2.5 leading-relaxed">
               {{ sectDetail.declaration }}
@@ -322,17 +336,6 @@ function onSearchInput() {
           <div class="text-[10px] text-depth-500 mt-0.5">1灵石=1贡献</div>
         </div>
 
-        <!-- 妖兽 -->
-        <div class="card p-3 flex flex-col items-center text-center cursor-pointer transition-all duration-200"
-             :class="(sect?.level || 1) >= 2 ? 'hover:border-crimson-400/30' : 'opacity-50'"
-             @click="(sect?.level || 1) >= 2 ? router.push('/sect/beast') : undefined">
-          <div class="w-9 h-9 rounded-full bg-depth-700/50 flex items-center justify-center mb-2">
-            <span class="text-base">🐉</span>
-          </div>
-          <div class="text-xs font-medium text-depth-200">宗门妖兽</div>
-          <div class="text-[10px] text-depth-500 mt-0.5">{{ (sect?.level || 1) >= 2 ? '每周挑战' : '需等级2' }}</div>
-        </div>
-
         <!-- 任务 -->
         <div class="card p-3 flex flex-col items-center text-center cursor-pointer hover:border-jade-400/30 transition-all duration-200"
              @click="loadMissions(); showMissions = true">
@@ -341,16 +344,6 @@ function onSearchInput() {
           </div>
           <div class="text-xs font-medium text-depth-200">每日任务</div>
           <div class="text-[10px] text-depth-500 mt-0.5">贡献+灵石</div>
-        </div>
-
-        <!-- 藏经阁 -->
-        <div class="card p-3 flex flex-col items-center text-center cursor-pointer hover:border-gold-400/30 transition-all duration-200"
-             @click="showSutraModal = true">
-          <div class="w-9 h-9 rounded-full bg-depth-700/50 flex items-center justify-center mb-2">
-            <span class="text-base">📖</span>
-          </div>
-          <div class="text-xs font-medium text-depth-200">藏经阁</div>
-          <div class="text-[10px] text-depth-500 mt-0.5">贡献抽取</div>
         </div>
 
         <!-- 灵脉 -->
@@ -363,15 +356,24 @@ function onSearchInput() {
           <div class="text-[10px] text-depth-500 mt-0.5">修炼+{{ ((sectDetail?.facilities?.spiritualVein || 1) * 10) }}%</div>
         </div>
 
-        <!-- 宗门战 -->
-        <div class="card p-3 flex flex-col items-center text-center cursor-pointer transition-all duration-200"
-             :class="(sect?.level || 1) >= 3 ? 'hover:border-gold-400/30' : 'opacity-50'"
-             @click="(sect?.level || 1) >= 3 ? router.push('/sect/war') : undefined">
+        <!-- 商店 -->
+        <div class="card p-3 flex flex-col items-center text-center cursor-pointer hover:border-jade-400/30 transition-all duration-200"
+             @click="loadShop(); showShop = true">
           <div class="w-9 h-9 rounded-full bg-depth-700/50 flex items-center justify-center mb-2">
-            <span class="text-base">⚔️</span>
+            <span class="text-base">🏪</span>
           </div>
-          <div class="text-xs font-medium text-depth-200">宗门战</div>
-          <div class="text-[10px] text-depth-500 mt-0.5">{{ (sect?.level || 1) >= 3 ? '周六开战' : '需等级3' }}</div>
+          <div class="text-xs font-medium text-depth-200">宗门商店</div>
+          <div class="text-[10px] text-depth-500 mt-0.5">贡献换灵物</div>
+        </div>
+
+        <!-- 工坊 -->
+        <div class="card p-3 flex flex-col items-center text-center cursor-pointer hover:border-jade-400/30 transition-all duration-200"
+             @click="router.push('/sect/workshop')">
+          <div class="w-9 h-9 rounded-full bg-depth-700/50 flex items-center justify-center mb-2">
+            <span class="text-base">🔧</span>
+          </div>
+          <div class="text-xs font-medium text-depth-200">宗门工坊</div>
+          <div class="text-[10px] text-depth-500 mt-0.5">分解·合成·强化·附魔</div>
         </div>
 
         <!-- 成员 -->
@@ -409,7 +411,7 @@ function onSearchInput() {
       <!-- ═══ 成员弹窗 ═══ -->
     <Teleport to="body">
       <div v-if="showMembers" class="fixed inset-0 z-50 flex items-center justify-center p-4"
-           style="background: rgba(5,5,8,0.85)" @click.self="showMembers = false">
+           style="background: var(--bg-modal-overlay)" @click.self="showMembers = false">
         <div class="card w-full max-w-md mx-auto p-5 animate-fade-in max-h-[80vh] flex flex-col">
           <div class="flex items-center justify-between mb-3">
             <h3 class="text-sm font-ink text-gold-400 tracking-wider">宗门成员 ({{ members.length }})</h3>
@@ -434,7 +436,7 @@ function onSearchInput() {
     <!-- ═══ 日志弹窗 ═══ -->
     <Teleport to="body">
       <div v-if="showLogs" class="fixed inset-0 z-50 flex items-center justify-center p-4"
-           style="background: rgba(5,5,8,0.85)" @click.self="showLogs = false">
+           style="background: var(--bg-modal-overlay)" @click.self="showLogs = false">
         <div class="card w-full max-w-md mx-auto p-5 animate-fade-in max-h-[80vh] flex flex-col">
           <div class="flex items-center justify-between mb-3">
             <h3 class="text-sm font-ink text-gold-400 tracking-wider">宗门日志</h3>
@@ -455,7 +457,7 @@ function onSearchInput() {
     <!-- ═══ 退出确认弹窗 ═══ -->
     <Teleport to="body">
       <div v-if="showLeaveConfirm" class="fixed inset-0 z-50 flex items-center justify-center p-4"
-           style="background: rgba(5,5,8,0.85)" @click.self="showLeaveConfirm = false">
+           style="background: var(--bg-modal-overlay)" @click.self="showLeaveConfirm = false">
         <div class="card w-full max-w-sm mx-auto p-6 animate-fade-in border-crimson-400/20">
           <h2 class="text-base font-ink font-bold text-crimson-400 mb-1 text-center tracking-wider">退出宗门</h2>
           <div class="h-px bg-crimson-400/20 my-4"></div>
@@ -473,7 +475,7 @@ function onSearchInput() {
     <!-- ═══ 每日任务弹窗 ═══ -->
     <Teleport to="body">
       <div v-if="showMissions" class="fixed inset-0 z-50 flex items-center justify-center p-4"
-           style="background: rgba(5,5,8,0.85)" @click.self="showMissions = false">
+           style="background: var(--bg-modal-overlay)" @click.self="showMissions = false">
         <div class="card w-full max-w-md mx-auto p-5 animate-fade-in max-h-[80vh] flex flex-col">
           <div class="flex items-center justify-between mb-3">
             <h3 class="text-sm font-ink text-jade-400 tracking-wider">每日任务</h3>
@@ -515,7 +517,7 @@ function onSearchInput() {
     <!-- ═══ Create Modal ═══ -->
     <Teleport to="body">
       <div v-if="showCreateModal" class="fixed inset-0 z-50 flex items-center justify-center p-4"
-           style="background: rgba(5,5,8,0.85)">
+           style="background: var(--bg-modal-overlay)">
         <div class="card card-gold w-full max-w-sm mx-auto p-6 animate-fade-in">
           <h2 class="text-base font-ink font-bold text-gold-400 mb-1 text-center tracking-wider">创建宗门</h2>
           <div class="divider-gold mb-5"></div>
@@ -533,7 +535,7 @@ function onSearchInput() {
     <!-- ═══ Donate Modal ═══ -->
     <Teleport to="body">
       <div v-if="showDonateModal" class="fixed inset-0 z-50 flex items-center justify-center p-4"
-           style="background: rgba(5,5,8,0.85)">
+           style="background: var(--bg-modal-overlay)">
         <div class="card card-gold w-full max-w-sm mx-auto p-6 animate-fade-in">
           <h2 class="text-base font-ink font-bold text-gold-400 mb-1 text-center tracking-wider">捐献灵石</h2>
           <div class="divider-gold mb-5"></div>
@@ -562,7 +564,7 @@ function onSearchInput() {
     <!-- ═══ 灵脉信息弹窗 ═══ -->
     <Teleport to="body">
       <div v-if="showVeinModal" class="fixed inset-0 z-50 flex items-center justify-center p-4"
-           style="background: rgba(5,5,8,0.85)" @click.self="showVeinModal = false">
+           style="background: var(--bg-modal-overlay)" @click.self="showVeinModal = false">
         <div class="card w-full max-w-sm mx-auto p-6 animate-fade-in">
           <div class="flex items-center justify-between mb-4">
             <h2 class="text-base font-ink font-bold text-jade-400 tracking-wider">宗门灵脉</h2>
@@ -580,71 +582,87 @@ function onSearchInput() {
             </div>
             <div class="h-px bg-white/[0.06]"></div>
             <div class="text-xs text-depth-500 leading-relaxed">
-              <p>灵脉乃宗门根基，汇集天地灵气于一身。</p>
-              <p class="mt-2">弟子在洞府修炼时，可自动获得灵脉加成，修炼速率随灵脉等级提升而增长。</p>
-              <p class="mt-2 text-depth-400">前往宗门管理可消耗灵石升级灵脉。</p>
+              <p>灵脉乃宗门根基，汇集天地灵气于一身。弟子在洞府修炼时，可自动获得灵脉加成，修炼速率随灵脉等级提升而增长。</p>
+            </div>
+            <!-- 升级区域（宗主/长老可见） -->
+            <div v-if="canManage()" class="pt-2 space-y-3">
+              <div class="h-px bg-white/[0.06]"></div>
+              <div class="flex items-center justify-between text-xs">
+                <span class="text-depth-400">升级消耗</span>
+                <span class="text-gold-400 font-medium">{{ ((sectDetail?.facilities?.spiritualVein || 1) * 5000 + 5000) }} 灵石</span>
+              </div>
+              <button v-if="(sectDetail?.facilities?.spiritualVein || 1) < 10 && (sectDetail?.facilities?.spiritualVein || 1) < (sectDetail?.level || 1)"
+                      class="btn-gold w-full py-2.5 text-sm tracking-wider"
+                      @click="handleUpgradeVein">
+                升级至 Lv.{{ ((sectDetail?.facilities?.spiritualVein || 1) + 1) }}
+              </button>
+              <div v-else class="text-xs text-jade-400/70 text-center py-2">已达当前上限</div>
             </div>
           </div>
           <button class="btn-secondary w-full mt-5 py-2.5 text-sm tracking-wider"
-                  @click="showVeinModal = false">知道了</button>
+                  @click="showVeinModal = false">关闭</button>
         </div>
       </div>
     </Teleport>
-    <!-- ═══ 藏经阁弹窗 ═══ -->
+
+    <!-- ═══ 宗门商店弹窗 ═══ -->
     <Teleport to="body">
-      <div v-if="showSutraModal" class="fixed inset-0 z-50 flex items-center justify-center p-4"
-           style="background: rgba(5,5,8,0.85)" @click.self="showSutraModal = false">
-        <div class="card w-full max-w-sm mx-auto p-6 animate-fade-in">
+      <div v-if="showShop" class="fixed inset-0 z-50 flex items-center justify-center p-4"
+           style="background: var(--bg-modal-overlay)" @click.self="showShop = false">
+        <div class="card w-full max-w-sm mx-auto p-5 animate-fade-in">
           <div class="flex items-center justify-between mb-4">
-            <h2 class="text-base font-ink font-bold text-gold-400 tracking-wider">藏经阁</h2>
-            <button class="text-depth-500 hover:text-depth-300 text-base leading-none" @click="showSutraModal = false">✕</button>
+            <h2 class="text-base font-ink font-bold text-jade-400 tracking-wider">宗门商店</h2>
+            <button class="text-depth-500 hover:text-depth-300 text-base leading-none" @click="showShop = false">✕</button>
           </div>
-          <div class="divider mb-4"></div>
-          <div class="text-center">
-            <div class="mb-4">
-              <div class="w-16 h-16 mx-auto rounded-full bg-gold-400/10 flex items-center justify-center mb-3">
-                <span class="text-3xl">📖</span>
+          <div class="h-px bg-white/[0.06] mb-4"></div>
+          <div class="text-xs text-depth-500 mb-4">消耗贡献值兑换稀有的灵物</div>
+          <div v-if="shopItems.length === 0" class="text-xs text-depth-500 text-center py-6">暂无商品</div>
+          <div v-else class="space-y-3">
+            <div v-for="item in shopItems" :key="item.id"
+                 class="flex items-center gap-3 p-3 rounded-lg bg-depth-800/40 border border-white/[0.04]">
+              <div class="w-10 h-10 rounded-lg bg-gold-400/10 flex items-center justify-center text-base shrink-0">
+                {{ item.name === '灵泉' ? '💧' : '🔥' }}
               </div>
-              <p class="text-xs text-depth-400 mb-1">消耗 <span class="text-gold-400 font-medium">100 贡献</span> 抽取一次</p>
-              <p class="text-[10px] text-depth-500">有机率获得功法或丹药</p>
-            </div>
-            <div v-if="drawResult" class="mb-4 p-4 rounded-lg border"
-                 :class="drawResult.type === 'skill' ? 'border-gold-400/30 bg-gold-400/5' : 'border-jade-400/30 bg-jade-400/5'">
-              <div class="text-xs text-depth-400 mb-1">获得</div>
-              <div class="text-lg font-bold font-ink"
-                   :class="drawResult.type === 'skill' ? 'text-gold-400' : 'text-jade-400'">
-                {{ drawResult.name }}
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-2 mb-0.5">
+                  <span class="text-sm font-medium text-depth-200">{{ item.name }}</span>
+                  <span class="text-[10px] px-1.5 py-0.5 rounded bg-gold-400/10 text-gold-400 border border-gold-400/20">金色</span>
+                </div>
+                <div class="text-[11px] text-depth-500">{{ item.description }}</div>
               </div>
-              <div v-if="drawResult.rarity" class="text-[10px] text-depth-500 mt-0.5">
-                品质：{{ drawResult.rarity }}
+              <div class="text-right shrink-0">
+                <div class="text-xs text-gold-400 mb-1">{{ item.cost }} 贡献</div>
+                <button class="btn-primary text-[10px] px-3 py-1"
+                        :disabled="myContribution < item.cost"
+                        :class="myContribution < item.cost ? 'opacity-40 cursor-not-allowed' : ''"
+                        @click="buyConfirmItem = item">
+                  购买
+                </button>
               </div>
-              <div v-if="drawResult.description" class="text-[10px] text-depth-500 mt-0.5">
-                {{ drawResult.description }}
-              </div>
-              <div class="text-[10px] text-depth-600 mt-1">
-                {{ drawResult.type === 'skill' ? '已存入功法' : '已放入背包' }}
-              </div>
-            </div>
-            <div v-else class="mb-6 p-4 rounded-lg bg-depth-800/40 border border-white/[0.04]">
-              <div class="text-xs text-depth-500 leading-relaxed">
-                <p>藏经阁中收录了历代先贤的功法与丹方，</p>
-                <p class="mt-1">以贡献换取机缘，或可一朝顿悟。</p>
-              </div>
-            </div>
-            <div class="flex gap-3">
-              <button class="flex-1 py-3 text-sm tracking-wider rounded-lg border transition-all"
-                      :class="drawing
-                        ? 'border-depth-600 text-depth-500 cursor-not-allowed'
-                        : 'border-gold-400/40 text-gold-400 hover:bg-gold-400/10'"
-                      :disabled="drawing"
-                      @click="handleSutraDraw">
-                <span v-if="drawing" class="inline-block animate-pulse">抽取中...</span>
-                <span v-else>消耗100贡献 · 抽取</span>
-              </button>
             </div>
           </div>
         </div>
       </div>
     </Teleport>
+
+    <!-- ═══ 购买确认弹窗 ═══ -->
+    <Teleport to="body">
+      <div v-if="buyConfirmItem" class="fixed inset-0 z-50 flex items-center justify-center p-4"
+           style="background: var(--bg-modal-overlay)" @click.self="buyConfirmItem = null">
+        <div class="card w-full max-w-sm mx-auto p-6 animate-fade-in border-jade-400/20">
+          <h2 class="text-base font-ink font-bold text-jade-400 mb-1 text-center tracking-wider">确认购买</h2>
+          <div class="h-px bg-jade-400/20 my-4"></div>
+          <p class="text-xs text-depth-400 text-center mb-1">确定消耗 <span class="text-gold-400">{{ buyConfirmItem.cost }} 贡献</span></p>
+          <p class="text-xs text-depth-300 text-center mb-5">兑换 <span class="text-jade-400 font-medium">{{ buyConfirmItem.name }}</span> 吗？</p>
+          <p class="text-[11px] text-depth-500 text-center mb-5">{{ buyConfirmItem.description }}</p>
+          <div class="flex gap-3">
+            <button class="btn-gold flex-1 py-2.5 text-sm tracking-wider"
+                    @click="handleBuyItem(buyConfirmItem)">确认兑换</button>
+            <button class="btn-secondary flex-1 py-2.5" @click="buyConfirmItem = null">取消</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
   </div>
 </template>

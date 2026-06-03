@@ -1,7 +1,9 @@
 import { Request, Response, NextFunction } from 'express';
 import mongoose from 'mongoose';
 import { equipmentService } from '../services';
+import { Equipment } from '../models';
 import { requireCharacter } from '../utils';
+import { AppError } from '../middleware';
 
 export class EquipmentController {
   async list(req: Request, res: Response, next: NextFunction) {
@@ -56,6 +58,19 @@ export class EquipmentController {
     } catch (error) {
       next(error);
     }
+  }
+
+  async toggleLock(req: Request, res: Response, next: NextFunction) {
+    try {
+      const characterId = (await requireCharacter(req.user!.userId))._id;
+      const { equipmentId } = req.body;
+      if (!equipmentId) throw new AppError(1005, '缺少参数');
+      const equip = await Equipment.findOne({ _id: equipmentId, characterId });
+      if (!equip) throw new AppError(4001, '装备不存在');
+      equip.locked = !equip.locked;
+      await equip.save();
+      res.json({ code: 0, message: equip.locked ? '已锁定' : '已解锁', data: { locked: equip.locked } });
+    } catch (error) { next(error); }
   }
 }
 

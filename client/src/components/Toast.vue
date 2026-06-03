@@ -15,7 +15,7 @@ const ui = useUiStore()
                'text-crimson-400': ui.toastType === 'error',
                'text-depth-200': ui.toastType === 'info',
              }"
-             style="backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); background: rgba(10,10,15,0.6); border-bottom: 1px solid rgba(255,255,255,0.04);">
+             style="backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); background: var(--bg-mobile-nav); border-bottom: var(--border-section);">
           <div class="px-4 py-2.5">{{ ui.toastMessage }}</div>
         </div>
       </div>

@@ -2,7 +2,8 @@
 import { ref, computed, onMounted } from 'vue'
 import { useUiStore } from '../stores/ui'
 import { useNotificationStore } from '../stores/notification'
-import { getMails, claimMail, deleteMail, deleteReadMails, markMailRead } from '../services/gameApi'
+import { getMails, claimMail, deleteMail, deleteReadMails, markMailRead, markAllMailRead } from '../services/gameApi'
+import { qualityTextStyle, PILL_QUALITIES, MATERIAL_QUALITIES, ITEM_QUALITIES, FARM_HERB_QUALITIES } from '../utils/constants'
 
 const ui = useUiStore()
 const notif = useNotificationStore()
@@ -29,7 +30,7 @@ const pagedMails = computed(() => {
   return mails.value.slice(start, start + pageSize)
 })
 const hasUnclaimed = computed(() => mails.value.some(m => !m.isClaimed && m.attachments?.length))
-const hasDeletable = computed(() => mails.value.some(m => m.isRead && m.isClaimed))
+const hasDeletable = computed(() => mails.value.some(m => m.isRead && (m.isClaimed || !m.attachments?.length)))
 
 onMounted(() => loadMails())
 
@@ -75,7 +76,7 @@ async function handleDelete(mailId: string) {
       currentPage.value = totalPages.value
     }
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '删除失败', 'error')
+    ui.showToast(e?.message || '删除失败', 'error')
   }
 }
 
@@ -88,7 +89,7 @@ async function handleClaim(mail: any) {
     unreadCount.value = Math.max(0, unreadCount.value - 1)
     notif.setCount('mail', unreadCount.value)
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '领取失败', 'error')
+    ui.showToast(e?.message || '领取失败', 'error')
   }
 }
 
@@ -97,52 +98,57 @@ async function handleClaimAll() {
     .filter(m => !m.isClaimed && m.attachments?.length)
     .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
 
-  if (unclaimed.length === 0) {
-    ui.showToast('没有可领取物品', 'info')
-    return
-  }
-
-  if (isBagFull.value) {
-    ui.showToast('包裹已满，请先整理后再领取', 'error')
-    return
-  }
-
-  // Flatten to attachments for progress tracking
-  const allItems: { mailId: string }[] = []
-  for (const mail of unclaimed) {
-    for (const _ of mail.attachments) {
-      allItems.push({ mailId: mail._id })
-    }
-  }
-
-  isClaimingAll.value = true
-  claimProgress.value = { current: 0, total: allItems.length }
   let claimedCount = 0
 
-  // Claim mail by mail (each call claims one mail's attachments)
-  for (const mail of unclaimed) {
-    try {
-      await claimMail(mail._id)
-      mail.isClaimed = true
-      mail.isRead = true
-      claimedCount++
-      claimProgress.value.current += mail.attachments.length
-    } catch (e: any) {
-      const msg = e?.response?.data?.message || '领取失败'
-      if (msg.includes('背包') || msg.includes('空间')) {
-        ui.showToast('背包已满，领取终止', 'error')
-      } else {
-        ui.showToast(msg, 'error')
+  if (unclaimed.length > 0) {
+    if (isBagFull.value) {
+      ui.showToast('包裹已满，无法领取附件', 'error')
+    } else {
+      // Flatten to attachments for progress tracking
+      const allItems: { mailId: string }[] = []
+      for (const mail of unclaimed) {
+        for (const _ of mail.attachments) {
+          allItems.push({ mailId: mail._id })
+        }
       }
-      break
+
+      isClaimingAll.value = true
+      claimProgress.value = { current: 0, total: allItems.length }
+
+      for (const mail of unclaimed) {
+        try {
+          await claimMail(mail._id)
+          mail.isClaimed = true
+          mail.isRead = true
+          claimedCount++
+          claimProgress.value.current += mail.attachments.length
+        } catch (e: any) {
+          const msg = e?.message || '领取失败'
+          if (msg.includes('背包') || msg.includes('空间')) {
+            ui.showToast('背包已满，领取终止', 'error')
+          } else {
+            ui.showToast(msg, 'error')
+          }
+          break
+        }
+      }
+
+      isClaimingAll.value = false
     }
   }
 
-  isClaimingAll.value = false
-  unreadCount.value = mails.value.filter(m => !m.isRead).length
-  notif.setCount('mail', unreadCount.value)
+  // Mark all remaining unread mails as read
+  try {
+    await markAllMailRead()
+    mails.value.forEach(m => { m.isRead = true })
+  } catch { /* best effort */ }
+
+  unreadCount.value = 0
+  notif.setCount('mail', 0)
   if (claimedCount > 0) {
     ui.showToast(`领取完成，共领取 ${claimedCount} 封邮件`, 'success')
+  } else if (unclaimed.length === 0) {
+    ui.showToast('没有未读邮件', 'info')
   }
 }
 
@@ -164,7 +170,7 @@ async function confirmDeleteRead() {
       currentPage.value = totalPages.value
     }
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '删除失败', 'error')
+    ui.showToast(e?.message || '删除失败', 'error')
   }
 }
 
@@ -177,7 +183,8 @@ function nextPage() {
 }
 
 function canDelete(mail: any): boolean {
-  return mail.isRead && mail.isClaimed
+  // 无附件的已读邮件可直接删除（如世界BOSS失败补偿邮件）
+  return mail.isRead && (mail.isClaimed || !mail.attachments?.length)
 }
 
 function formatDate(dateStr: string): string {
@@ -190,13 +197,15 @@ function formatDate(dateStr: string): string {
   return `${d.getMonth() + 1}/${d.getDate()}`
 }
 
-function attachmentSummary(attachments: any[]): string {
-  if (!attachments?.length) return ''
-  return attachments.map((a: any) => {
-    const qty = a.quantity > 1 ? ` ×${a.quantity}` : ''
-    const quality = a.quality ? `(${a.quality})` : ''
-    return `${a.name}${quality}${qty}`
-  }).join('、')
+function getItemQuality(att: any): string | undefined {
+  if (att.quality) return att.quality
+  // 对于没有直接 quality 字段的道具，从常亮表中查找
+  return PILL_QUALITIES[att.name] || ITEM_QUALITIES[att.name] || MATERIAL_QUALITIES[att.name] || FARM_HERB_QUALITIES[att.name] || undefined
+}
+
+function getItemStyle(att: any): Record<string, string> {
+  const q = getItemQuality(att)
+  return q ? qualityTextStyle(q) : { color: '#a0a0b0' }
 }
 </script>
 
@@ -266,7 +275,7 @@ function attachmentSummary(attachments: any[]): string {
     <div v-if="isClaimingAll" class="animate-fade-in">
       <div class="flex items-center gap-3">
         <div class="flex-1 h-2 rounded-full overflow-hidden"
-             style="background: rgba(255,255,255,0.06)">
+             style="background: rgba(var(--color-overlay-rgb), 0.06)">
           <div class="h-full rounded-full transition-all duration-300"
                style="background: linear-gradient(90deg, #6ee7b7, #34d399);"
                :style="{ width: (claimProgress.total > 0 ? (claimProgress.current / claimProgress.total) * 100 : 0) + '%' }">
@@ -333,7 +342,7 @@ function attachmentSummary(attachments: any[]): string {
             <!-- Content (expandable) -->
             <div v-if="expandedMails.has(mail._id) && mail.content"
                  class="text-xs text-depth-400 mt-2 leading-relaxed p-2.5 rounded"
-                 style="background: rgba(255,255,255,0.015); border: 1px solid rgba(255,255,255,0.04)">
+                 style="background: rgba(var(--color-overlay-rgb), 0.02); border: var(--border-section)">
               {{ mail.content }}
             </div>
 
@@ -343,10 +352,15 @@ function attachmentSummary(attachments: any[]): string {
               <span class="text-[10px] text-gold-400/80 bg-gold-400/5 px-2 py-0.5 rounded border border-gold-400/10">
                 附件 {{ mail.attachments.length }} 件
               </span>
-              <span v-if="expandedMails.has(mail._id)"
-                    class="text-[10px] text-depth-400 leading-relaxed">
-                {{ attachmentSummary(mail.attachments) }}
-              </span>
+              <div v-if="expandedMails.has(mail._id)" class="inline">
+                <template v-for="(att, ai) in mail.attachments" :key="ai">
+                  <span class="text-[10px] leading-relaxed tracking-wider"
+                        :style="getItemStyle(att)">
+                    {{ att.name }}<template v-if="att.quantity > 1"> ×{{ att.quantity }}</template>
+                  </span>
+                  <span v-if="ai < mail.attachments.length - 1" class="text-depth-500 text-[10px]">、</span>
+                </template>
+              </div>
             </div>
           </div>
 
@@ -403,10 +417,10 @@ function attachmentSummary(attachments: any[]): string {
     <!-- Delete read confirmation dialog -->
     <Teleport to="body">
       <div v-if="showDeleteConfirm" class="fixed inset-0 z-50 flex items-center justify-center p-4"
-           style="background: rgba(5,5,8,0.85)"
+           style="background: var(--bg-modal-overlay)"
            @click.self="showDeleteConfirm = false">
         <div class="relative w-full max-w-sm animate-fade-in overflow-hidden rounded-lg border p-6"
-             style="border-color: rgba(255,255,255,0.06); background: linear-gradient(160deg, rgba(17,17,24,0.98) 0%, rgba(10,10,15,0.99) 100%);">
+             style="border-color: rgba(var(--color-overlay-rgb), 0.06); background: var(--bg-modal-content);">
           <h2 class="text-base font-ink font-bold text-depth-100 mb-1 text-center tracking-wider">删 除 确 认</h2>
           <div class="ink-divider my-4"></div>
           <p class="text-sm text-depth-300 text-center leading-relaxed">

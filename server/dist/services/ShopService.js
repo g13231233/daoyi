@@ -4,13 +4,16 @@ exports.shopService = exports.ShopService = void 0;
 const models_1 = require("../models");
 const middleware_1 = require("../middleware");
 const game_1 = require("../types/game");
+const SectService_1 = require("./SectService");
 const utils_1 = require("../utils");
 class ShopService {
     /**
      * Get free draw status
      */
     async getStatus(characterId) {
-        const today = new Date().toISOString().split('T')[0];
+        const d = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        const today = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
         const dailyRecord = await models_1.DailyRecord.findOne({ characterId, date: today });
         return {
             skillFreeAvailable: !dailyRecord?.freeDrawSkill,
@@ -22,26 +25,28 @@ class ShopService {
      */
     async drawSkill(characterId, paid = false) {
         if (paid) {
-            // Paid draw: deduct 1 功法残卷 from pillInventory
-            const character = await models_1.Character.findById(characterId);
-            if (!character)
+            // Paid draw: 原子扣减功法残卷，防止并发
+            const result = await models_1.Character.findOneAndUpdate({ _id: characterId }, { $inc: { 'pillInventory.功法残卷': -1 } }, { new: true });
+            if (!result)
                 throw new middleware_1.AppError(2004, '角色不存在');
-            const currentScrolls = character.pillInventory?.get('功法残卷') || 0;
-            if (currentScrolls < 1) {
+            // 检查扣减后是否负值（残卷不足）
+            if ((result.pillInventory?.get('功法残卷') || -1) < 0) {
+                await models_1.Character.findOneAndUpdate({ _id: characterId, 'pillInventory.功法残卷': { $lt: 0 } }, { $inc: { 'pillInventory.功法残卷': 1 } });
                 throw new middleware_1.AppError(8002, '功法残卷不足');
             }
-            if (currentScrolls <= 1) {
-                character.pillInventory.delete('功法残卷');
+            // 清理零值
+            if (result.pillInventory?.get('功法残卷') === 0) {
+                result.pillInventory.delete('功法残卷');
+                result.markModified('pillInventory');
+                await result.save();
             }
-            else {
-                character.pillInventory.set('功法残卷', currentScrolls - 1);
-            }
-            await character.save();
             // Paid draw with better quality odds
             return this.generateSkillDraw(characterId, false, true);
         }
         // Free draw
-        const today = new Date().toISOString().split('T')[0];
+        const d = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        const today = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
         let dailyRecord = await models_1.DailyRecord.findOne({ characterId, date: today });
         if (!dailyRecord || !dailyRecord.freeDrawSkill) {
             if (!dailyRecord) {
@@ -58,25 +63,25 @@ class ShopService {
      */
     async drawPill(characterId, paid = false) {
         if (paid) {
-            // Paid draw: deduct 1 天机密令 from pillInventory
-            const character = await models_1.Character.findById(characterId);
-            if (!character)
+            // Paid draw: 原子扣减天机密令，防止并发
+            const result = await models_1.Character.findOneAndUpdate({ _id: characterId }, { $inc: { 'pillInventory.天机密令': -1 } }, { new: true });
+            if (!result)
                 throw new middleware_1.AppError(2004, '角色不存在');
-            const currentTokens = character.pillInventory?.get('天机密令') || 0;
-            if (currentTokens < 1) {
+            if ((result.pillInventory?.get('天机密令') || -1) < 0) {
+                await models_1.Character.findOneAndUpdate({ _id: characterId, 'pillInventory.天机密令': { $lt: 0 } }, { $inc: { 'pillInventory.天机密令': 1 } });
                 throw new middleware_1.AppError(8002, '天机密令不足');
             }
-            if (currentTokens <= 1) {
-                character.pillInventory.delete('天机密令');
+            if (result.pillInventory?.get('天机密令') === 0) {
+                result.pillInventory.delete('天机密令');
+                result.markModified('pillInventory');
+                await result.save();
             }
-            else {
-                character.pillInventory.set('天机密令', currentTokens - 1);
-            }
-            await character.save();
             return this.generatePillDraw(characterId, false);
         }
         // Free draw
-        const today = new Date().toISOString().split('T')[0];
+        const d = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        const today = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
         let dailyRecord = await models_1.DailyRecord.findOne({ characterId, date: today });
         if (!dailyRecord || !dailyRecord.freeDrawPill) {
             if (!dailyRecord) {
@@ -128,22 +133,15 @@ class ShopService {
                 quality = '彩色';
         }
         // Assign skill ID
-        const skillId = Object.keys(game_1.ALL_SKILLS).indexOf(skillName) + 1;
-        // Check if character already has this skill at this rarity
-        let skill = await models_1.Skill.findOne({ characterId, skillId, rarity: quality });
-        if (skill) {
-            skill.quantity += 1;
-            await skill.save();
-        }
-        else {
-            skill = new models_1.Skill({
-                characterId,
-                skillId,
-                skillName,
-                rarity: quality,
-                quantity: 1,
-            });
-            await skill.save();
+        const skillId = game_1.SKILL_ID_MAP[skillName];
+        if (!skillId)
+            return null;
+        // Atomically upsert skill quantity to prevent race conditions
+        await models_1.Skill.findOneAndUpdate({ characterId, skillId, rarity: quality }, { $inc: { quantity: 1 }, $setOnInsert: { skillName } }, { upsert: true, new: true });
+        // 宗门每日任务：宝库抽取
+        const char = await models_1.Character.findById(characterId).select('sectId');
+        if (char?.sectId) {
+            SectService_1.sectService.updateMissionProgress(characterId, 'daily', 8, 1).catch(() => { });
         }
         return {
             name: skillName,
@@ -159,9 +157,22 @@ class ShopService {
         // Add pill to character's pillInventory
         const character = await models_1.Character.findById(characterId);
         if (character) {
+            // 检查背包容量
+            if (!character.pillInventory?.has(pillName)) {
+                const equipCount = await models_1.Equipment.countDocuments({ characterId, isEquipped: false });
+                const skillCount = await models_1.Skill.countDocuments({ characterId });
+                const usedSlots = equipCount + skillCount + (character.pillInventory?.size || 0) + (character.materialInventory?.size || 0);
+                if (usedSlots >= character.bagCapacity) {
+                    throw new middleware_1.AppError(9001, '背包空间不足');
+                }
+            }
             const currentQty = character.pillInventory?.get(pillName) || 0;
             character.pillInventory.set(pillName, currentQty + 1);
             await character.save();
+        }
+        // 宗门每日任务：宝库抽取
+        if (character?.sectId) {
+            SectService_1.sectService.updateMissionProgress(characterId, 'daily', 8, 1).catch(() => { });
         }
         return {
             name: pillName,

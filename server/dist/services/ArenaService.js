@@ -5,6 +5,7 @@ const models_1 = require("../models");
 const middleware_1 = require("../middleware");
 const AttributeService_1 = require("./AttributeService");
 const SectService_1 = require("./SectService");
+const MailService_1 = require("./MailService");
 const BattleShared_1 = require("./BattleShared");
 const game_1 = require("../types/game");
 class ArenaService {
@@ -35,13 +36,14 @@ class ArenaService {
         await this.initSlots();
         const rankings = await models_1.ArenaRanking.find()
             .sort({ rank: 1 })
-            .populate('characterId', 'name realm realmLevel');
+            .populate('characterId', 'name realm realmLevel nameEffect');
         return rankings.map(r => ({
             rank: r.rank,
             characterId: r.characterId?._id?.toString(),
             name: r.characterId?.name || '空位',
             realm: r.characterId?.realm || '-',
             realmLevel: r.characterId?.realmLevel || 0,
+            nameEffect: r.characterId?.nameEffect || '',
             bonus: this.calculateBonus(r.rank),
             defenseSchemeIndex: r.defenseSchemeIndex || 1,
         }));
@@ -50,11 +52,12 @@ class ArenaService {
      * Calculate cultivation speed bonus based on rank
      */
     calculateBonus(rank) {
-        if (rank === 1)
+        const clamped = Math.max(1, Math.min(30, rank));
+        if (clamped === 1)
             return 0.30;
-        if (rank === 30)
+        if (clamped === 30)
             return 0.01;
-        return 0.30 - (rank - 1) * (0.29 / 29);
+        return 0.30 - (clamped - 1) * (0.29 / 29);
     }
     /**
      * Occupy an empty position
@@ -115,6 +118,14 @@ class ArenaService {
         }
         if (challengerChar.shield > 0) {
             challengerPlayerState.shield = challengerChar.shield;
+        }
+        // 涅槃丹: apply revive-once buff from active pill buffs
+        const arenaNow = new Date();
+        const arenaActiveBuffs = (challengerChar.pillBuffs || []).filter((b) => b.expiresAt > arenaNow);
+        for (const buff of arenaActiveBuffs) {
+            if (buff.effect?.reviveFullPct) {
+                challengerPlayerState.autoRescueFullPct = Math.max(challengerPlayerState.autoRescueFullPct, buff.effect.reviveFullPct);
+            }
         }
         // Challenger's active skills
         const challengerSkills = [];
@@ -249,10 +260,21 @@ class ArenaService {
             hpPctBonus: 0,
             heartDemonTrigger: 0,
             heartDemonDmg: 0,
-            healEnemyPct: 0,
             healSelfPct: 0,
             healBlocked: false,
             tickCounter: 0,
+            hpCostPct: 0,
+            atkSpeedPct: 0,
+            block: defender.block || 0,
+            thorns: defender.thorns || 0,
+            hit: (defender.hit || 0) / 100,
+            lifeSteal: defender.lifeSteal || 0,
+            fortune: 0, controlImmune: 0,
+            penetrate: defender.penetrate || 0,
+            healAmplify: defender.healAmplify || 0,
+            slowPct: 0, vulnerabilityPct: 0, debuffRemaining: 0,
+            hotHealPct: 0, hotRemaining: 0, hotAccum: 0,
+            regenAccum: 0, hpCostAccum: 0,
         };
         // Apply additional monster-specific passive effects from defense scheme
         for (const pe of passiveEffects) {
@@ -264,7 +286,14 @@ class ArenaService {
                 case '仁心真经':
                     state.healSelfPct = (pe.effect.teamHealPct || 0);
                     break;
+                case '化血魔功':
+                    state.hpCostPct = pe.effect.hpCostPct || 0;
+                    state.atkSpeedPct = pe.effect.atkSpeedPct || 0;
+                    break;
             }
+        }
+        if (state.atkSpeedPct > 0) {
+            state.speed = Math.min(state.speed * (1 + state.atkSpeedPct), state.speed * 5);
         }
         if (state.dmgReduction > 0) {
             state.dmgReduction = Math.min(state.dmgReduction, 0.5);
@@ -295,6 +324,10 @@ class ArenaService {
             // 宗门每周任务#1：斩仙试炼（追踪胜利场次）
             if (challengerChar.sectId) {
                 SectService_1.sectService.updateMissionProgress(challengerChar._id, 'weekly', 1, 1).catch(() => { });
+            }
+            // 宗门每日任务#9：斩仙试炼（挑战即算，不论输赢）
+            if (challengerChar.sectId) {
+                SectService_1.sectService.updateMissionProgress(challengerChar._id, 'daily', 9, 1).catch(() => { });
             }
             // Swap positions: challenger takes target's rank, defender gets challenger's old rank
             const challengerExisting = await models_1.ArenaRanking.findOne({ characterId });
@@ -329,9 +362,15 @@ class ArenaService {
                 await restoreHp(characterId);
                 if (defenderCharId)
                     await restoreHp(defenderCharId);
+                // Send mail to defeated defender
+                if (defenderCharId) {
+                    const challengerName = challengerChar.name;
+                    MailService_1.mailService.sendMail(defenderCharId, '斩仙台——位置被夺', `道友 ${challengerName} 挑战了你的斩仙台第${targetRank}名位置，挑战成功，你的排名已被取代。`).catch(() => { });
+                }
             }
             else {
                 // Challenger doesn't have a rank yet — take over target's position
+                const noRankDefenderId = target.characterId;
                 target.characterId = characterId;
                 target.occupiedAt = new Date();
                 await target.save();
@@ -346,6 +385,11 @@ class ArenaService {
                     }
                 };
                 await restoreHp(characterId);
+                // Send mail to defeated defender
+                if (noRankDefenderId) {
+                    const challengerName = challengerChar.name;
+                    MailService_1.mailService.sendMail(noRankDefenderId, '斩仙台——位置被夺', `道友 ${challengerName} 挑战了你的斩仙台第${targetRank}名位置，挑战成功，你的排名已被取代。`).catch(() => { });
+                }
             }
             return { victory, newRank: targetRank, bonus: this.calculateBonus(targetRank) };
         }
@@ -356,6 +400,12 @@ class ArenaService {
             challengerChar.currentHp = challengerChar.maxHp;
             challengerChar.shield = 0;
             await challengerChar.save();
+            // Send mail to defender that someone failed to challenge them
+            const defenderId = target.characterId;
+            if (defenderId) {
+                const challengerName = challengerChar.name;
+                MailService_1.mailService.sendMail(defenderId, '斩仙台——挑战失败', `道友 ${challengerName} 挑战你的斩仙台第${targetRank}名位置，挑战失败。`).catch(() => { });
+            }
             return { victory: false, expLoss };
         }
     }

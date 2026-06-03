@@ -1,14 +1,16 @@
 import { initDailyReset } from './dailyReset';
 import { initStaminaRegen } from './staminaRegen';
-import { initTreasureDraw } from './treasureDraw';
 import { initTitleExpiryCheck } from './titleExpiry';
-import { initWorldBoss } from './worldBoss';
+import { initMonthlyCardExpiry } from './monthlyCardExpiry';
+import { initAutoBreakthrough } from './autoBreakthrough';
+import { initArenaCheck } from './arenaCheck';
 
 export function initJobs() {
   initDailyReset();
-  initStaminaRegen();
-  initTreasureDraw();
+  // initStaminaRegen(); — 体力不自然恢复，只靠每日重置和体力丹
   initTitleExpiryCheck();
-  initWorldBoss();
+  initMonthlyCardExpiry();
+  initAutoBreakthrough();
+  initArenaCheck();
   console.log('[Jobs] All scheduled tasks initialized');
 }

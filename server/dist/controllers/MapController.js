@@ -1,13 +1,10 @@
 "use strict";
-var __importDefault = (this && this.__importDefault) || function (mod) {
-    return (mod && mod.__esModule) ? mod : { "default": mod };
-};
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.mapController = exports.MapController = void 0;
-const mongoose_1 = __importDefault(require("mongoose"));
 const models_1 = require("../models");
 const game_1 = require("../types/game");
 const CharacterService_1 = require("../services/CharacterService");
+const utils_1 = require("../utils");
 class MapController {
     /**
      * Find broken links in the map chain (previous map isUnlocked=true but isCleared=false)
@@ -42,15 +39,13 @@ class MapController {
     }
     async list(req, res, next) {
         try {
-            const characterId = new mongoose_1.default.Types.ObjectId(req.query.characterId);
-            const character = await models_1.Character.findById(characterId);
-            if (character) {
-                const realmIndex = game_1.REALMS.indexOf(character.realm);
-                // Step 1: Repair broken chain (team battle isCleared bug)
-                await this.repairBrokenChain(characterId, realmIndex);
-                // Step 2: Re-evaluate map unlocks now that chain is fixed
-                await CharacterService_1.characterService.unlockMapsForRealm(characterId, character.realm);
-            }
+            const character = await (0, utils_1.requireCharacter)(req.user.userId);
+            const characterId = character._id;
+            const realmIndex = game_1.REALMS.indexOf(character.realm);
+            // Step 1: Repair broken chain (team battle isCleared bug)
+            await this.repairBrokenChain(characterId, realmIndex);
+            // Step 2: Re-evaluate map unlocks now that chain is fixed
+            await CharacterService_1.characterService.unlockMapsForRealm(characterId, character.realm);
             const mapProgressList = await models_1.MapProgress.find({
                 characterId,
                 isUnlocked: true,

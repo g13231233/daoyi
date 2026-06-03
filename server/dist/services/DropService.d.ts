@@ -2,16 +2,23 @@ import mongoose from 'mongoose';
 export declare class DropService {
     /**
      * Generate battle rewards based on map config
+     * @param options.isSoloMortal - Solo 凡间 mode: white-only drops, reduced rewards, no boss drops
+     * @param options.monsterIds - Only generate rewards for specific monster IDs (used by solo mode for wave 1 only)
      */
-    generateRewards(characterId: mongoose.Types.ObjectId, mapId: number): Promise<{
+    generateRewards(characterId: mongoose.Types.ObjectId, mapId: number, options?: {
+        isSoloMortal?: boolean;
+        monsterIds?: number[];
+        fortune?: number;
+    }): Promise<{
         exp: number;
         spiritStones: number;
         items: any[];
     }>;
     /**
-     * Generate a pill drop with quality filtered by the map's pill quality ratio
+     * Generate a herb drop with quality filtered by the map's herb quality ratio.
+     * Also drops 灵泉 and 异火 as bonus materials.
      */
-    generatePillDrop(qualityRatio: Record<string, number>): {
+    generateHerbDrop(qualityRatio: Record<string, number>): {
         type: string;
         name: string;
         quality: string;
@@ -25,6 +32,7 @@ export declare class DropService {
         name: string;
         quality: string;
         quantity: number;
+        skillId?: string;
     } | null>;
     /**
      * Generate an equipment drop

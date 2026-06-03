@@ -11,7 +11,8 @@ import {
 import MonsterUnit from '../components/battle/MonsterUnit.vue'
 import PlayerUnit from '../components/battle/PlayerUnit.vue'
 import SkillBar from '../components/battle/SkillBar.vue'
-import { qualityTextStyle, ITEM_QUALITIES } from '../utils/constants'
+import { ITEM_QUALITIES, QUALITY_HEX, getEquipImage } from '../utils/constants'
+import { useNameEffect } from '../composables/useNameEffect'
 
 function formatHp(val: number): string {
   if (!val) return '0'
@@ -26,6 +27,7 @@ const autoBattle = ref(true)
 const router = useRouter()
 const characterStore = useCharacterStore()
 const ui = useUiStore()
+const { effectClass, effectOn } = useNameEffect()
 
 const loading = ref(true)
 const battleActive = ref(false)
@@ -95,6 +97,13 @@ function processDamageFloats(dns: any[]) {
       }
       continue
     }
+    // Status text (value=0 with label): 禁疗!, 灼烧, 寒蚀!, 木灵 等
+    if (dn.value <= 0 && dn.label) {
+      const tgt: 'player' | 'monster' = dn.target === -1 ? 'player' : 'monster'
+      const st = dn.type === 'regen' ? 'heal' : dn.type
+      addFloat(dn.label, st, tgt, 0)
+      continue
+    }
     if (dn.value <= 0) continue
 
     if (dn.type === 'player_attack') {
@@ -104,7 +113,12 @@ function processDamageFloats(dns: any[]) {
         addFloat(`${dn.value}`, 'player_attack', 'monster', 0)
       }
     } else if (dn.type === 'monster_attack' && dn.value > 0) {
-      addFloat(`${dn.label || ''} ${dn.value}`.trim(), 'monster_attack', 'player', 0)
+      const prefix = dn.label ? `${dn.label} ` : ''
+      if (dn.isCrit) {
+        addFloat(`${prefix}暴击 ${dn.value}`, 'crit', 'player', 0)
+      } else {
+        addFloat(`${prefix}${dn.value}`, 'monster_attack', 'player', 0)
+      }
     } else if (dn.type === 'skill' && dn.value > 0) {
       addFloat(`${dn.label || ''} ${dn.value}`.trim(), 'skill', 'monster', 0)
     } else if (dn.type === 'burn' && dn.value > 0) {
@@ -150,7 +164,8 @@ onMounted(async () => {
     loading.value = false
     tickLoop()
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '启动战斗失败', 'error')
+    const msg = e?.message || '启动战斗失败'
+    ui.showToast(msg, 'error')
     router.push('/map?tab=heaven')
   }
 })
@@ -233,7 +248,7 @@ async function endBattle(victory: boolean, stolen: boolean) {
       }
     }
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '结算失败', 'error')
+    ui.showToast(e?.message || '结算失败', 'error')
   }
 }
 
@@ -242,6 +257,24 @@ function castSkill(index: number) {
   const skill = skills.value[index]
   if (!skill || (skill.remainingCooldown || 0) > 0) return
   pendingSkillIndex.value = index
+}
+
+function itemQuality(item: any): string | undefined {
+  return item.quality || ITEM_QUALITIES[item.name]
+}
+
+function itemColor(quality?: string): string {
+  return quality ? (QUALITY_HEX[quality] || '#d1d5db') : '#d1d5db'
+}
+
+function dropIconStyle(item: any) {
+  const q = itemQuality(item)
+  const qColor = QUALITY_HEX[q || ''] || '#d1d5db'
+  return {
+    borderColor: qColor,
+    backgroundImage: `url(${getEquipImage(item.name)})`,
+    boxShadow: `0 0 12px ${qColor}33`,
+  }
 }
 
 function handleGoBack() {
@@ -336,7 +369,7 @@ function handleRestart() {
 
         <!-- ===== Ranking Modal ===== -->
         <Teleport to="body">
-          <div v-if="showRanking" class="fixed inset-0 z-50 flex items-center justify-center p-4" style="background: rgba(5,5,8,0.85)" @click.self="showRanking = false">
+          <div v-if="showRanking" class="fixed inset-0 z-50 flex items-center justify-center p-4" style="background: var(--bg-modal-overlay)" @click.self="showRanking = false">
             <div class="ranking-modal">
               <div class="ranking-modal__header">
                 <span class="ranking-modal__title">世界首领·伤害排行</span>
@@ -354,7 +387,7 @@ function handleRestart() {
                     <template v-else-if="i === 2">🥉</template>
                     <template v-else>{{ i + 1 }}</template>
                   </span>
-                  <span class="ranking-row__name">{{ r.name }}</span>
+                  <span :class="['ranking-row__name', r.nameEffect ? 'name-effect--' + r.nameEffect : '']">{{ r.name }}</span>
                   <span class="ranking-row__dmg">{{ formatHp(r.totalDamage) }} 伤害</span>
                 </div>
               </div>
@@ -385,7 +418,7 @@ function handleRestart() {
                 <div class="flex items-center justify-center gap-2 mt-1">
                   <span class="text-[11px] px-2 py-0.5 rounded font-medium"
                         :class="battleResult.lastHit ? 'text-crimson-400' : 'text-depth-400'"
-                        :style="battleResult.lastHit ? { background: 'rgba(220,76,60,0.08)', border: '1px solid rgba(220,76,60,0.12)' } : { background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.06)' }">
+                        :style="battleResult.lastHit ? { background: 'rgba(220,76,60,0.08)', border: '1px solid rgba(220,76,60,0.12)' } : { background: 'rgba(var(--color-overlay-rgb), 0.03)', border: '1px solid rgba(var(--color-overlay-rgb), 0.06)' }">
                     <template v-if="battleResult.lastHit">✦ 最后一击</template>
                     <template v-else>排行 #{{ battleResult.rewards?.rank || '-' }}</template>
                   </span>
@@ -406,9 +439,11 @@ function handleRestart() {
                       <span>掉落物品</span>
                       <span class="boss-result__drops-line"></span>
                     </div>
-                    <div v-for="(item, i) in battleResult.rewards.items" :key="i" class="boss-result__drop-item">
-                      <span class="boss-result__drop-name" :style="qualityTextStyle(ITEM_QUALITIES[item.name] || '')">{{ item.name }}</span>
-                      <span class="boss-result__drop-quality" v-if="item.quality">【{{ item.quality }}】</span>
+                    <div class="boss-result__drop-grid">
+                      <div v-for="(item, i) in battleResult.rewards.items" :key="i" class="boss-result__drop-card">
+                        <div class="boss-result__drop-icon" :style="dropIconStyle(item)"></div>
+                        <span class="boss-result__drop-name" :style="{ color: itemColor(itemQuality(item)) }">{{ item.name }}</span>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -451,7 +486,7 @@ function handleRestart() {
   align-items: center;
   justify-content: space-between;
   padding: 10px 14px;
-  background: linear-gradient(160deg, rgba(17, 17, 24, 0.95) 0%, rgba(10, 10, 15, 0.98) 100%);
+  background: var(--bg-modal-content);
   border: 1px solid rgba(212, 165, 116, 0.08);
   border-radius: 0.5rem;
   gap: 8px;
@@ -466,9 +501,9 @@ function handleRestart() {
   border-radius: 999px; font-weight: 500;
 }
 .boss-topbar__status.status--待战 {
-  background: rgba(255,255,255,0.03);
-  border: 1px solid rgba(255,255,255,0.06);
-  color: rgba(255,255,255,0.4);
+  background: rgba(var(--color-overlay-rgb), 0.03);
+  border: var(--border-section-strong);
+  color: rgba(var(--color-overlay-rgb), 0.4);
 }
 .boss-topbar__status.status--战斗中 {
   background: rgba(110,231,183,0.1);
@@ -522,9 +557,9 @@ function handleRestart() {
   border-radius: 6px;
   font-size: 10px;
   font-weight: 600;
-  border: 1px solid rgba(255,255,255,0.08);
-  background: rgba(255,255,255,0.03);
-  color: rgba(255,255,255,0.35);
+  border: 1px solid var(--border-subtle-3);
+  background: rgba(var(--color-overlay-rgb), 0.03);
+  color: rgba(var(--color-overlay-rgb), 0.35);
   cursor: pointer;
   transition: all 0.2s;
   font-family: inherit;
@@ -541,15 +576,15 @@ function handleRestart() {
   border-color: rgba(110,231,183,0.35);
 }
 .auto-toggle:not(.auto-toggle--on):hover {
-  background: rgba(255,255,255,0.06);
-  color: rgba(255,255,255,0.5);
+  background: rgba(var(--color-overlay-rgb), 0.06);
+  color: rgba(var(--color-overlay-rgb), 0.5);
 }
 
 /* ===== Arena ===== */
 .boss-arena {
   position: relative;
   border-radius: 0.5rem;
-  background: linear-gradient(160deg, rgba(17, 17, 24, 0.95) 0%, rgba(10, 10, 15, 0.98) 100%);
+  background: var(--bg-modal-content);
   border: 1px solid rgba(212, 165, 116, 0.06);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
   padding: 24px 16px 28px;
@@ -693,7 +728,7 @@ function handleRestart() {
 /* ===== Ranking Modal ===== */
 .ranking-modal {
   width: 100%; max-width: 340px;
-  background: linear-gradient(160deg, rgba(17,17,24,0.98) 0%, rgba(10,10,15,0.99) 100%);
+  background: var(--bg-modal-content);
   border: 1px solid rgba(212,165,116,0.12);
   border-radius: 0.5rem;
   padding: 20px 16px;
@@ -706,27 +741,27 @@ function handleRestart() {
   font-size: 15px; font-weight: 800; color: #d4a574;
   font-family: 'Noto Serif SC', serif; letter-spacing: 0.1em;
 }
-.ranking-modal__total { font-size: 10px; color: rgba(255,255,255,0.3); }
-.ranking-modal__empty { text-align: center; padding: 24px 0; font-size: 12px; color: rgba(255,255,255,0.25); }
+.ranking-modal__total { font-size: 10px; color: rgba(var(--color-overlay-rgb), 0.3); }
+.ranking-modal__empty { text-align: center; padding: 24px 0; font-size: 12px; color: rgba(var(--color-overlay-rgb), 0.25); }
 .ranking-modal__list { display: flex; flex-direction: column; gap: 2px; max-height: 360px; overflow-y: auto; }
 .ranking-row {
   display: flex; align-items: center; gap: 8px;
   padding: 6px 8px; border-radius: 4px;
   transition: background 0.15s;
 }
-.ranking-row:hover { background: rgba(255,255,255,0.02); }
+.ranking-row:hover { background: var(--bg-section); }
 .ranking-row.is-self { background: rgba(212,165,116,0.06); border: 1px solid rgba(212,165,116,0.1); }
 .ranking-row__rank { width: 24px; text-align: center; font-size: 14px; font-weight: 700; font-family: 'Noto Serif SC', serif; }
-.ranking-row__name { flex: 1; font-size: 12px; color: rgba(255,255,255,0.7); font-weight: 500; }
+.ranking-row__name { flex: 1; font-size: 12px; color: rgba(var(--color-overlay-rgb), 0.7); font-weight: 500; }
 .ranking-row.is-self .ranking-row__name { color: #d4a574; font-weight: 700; }
 .ranking-row__dmg { font-size: 11px; color: #d4a574; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ranking-modal__close {
   display: block; margin: 0 auto; padding: 6px 24px; border-radius: 6px;
   font-size: 11px; font-weight: 600; cursor: pointer; transition: all 0.2s;
   font-family: inherit; letter-spacing: 0.05em;
-  border: 1px solid rgba(255,255,255,0.06); background: rgba(255,255,255,0.03); color: rgba(255,255,255,0.4);
+  border: var(--border-section-strong); background: rgba(var(--color-overlay-rgb), 0.03); color: rgba(var(--color-overlay-rgb), 0.4);
 }
-.ranking-modal__close:hover { background: rgba(255,255,255,0.06); color: rgba(255,255,255,0.6); }
+.ranking-modal__close:hover { background: rgba(var(--color-overlay-rgb), 0.06); color: rgba(var(--color-overlay-rgb), 0.6); }
 
 /* ===== Result Modal ===== */
 .boss-result-overlay {
@@ -736,12 +771,12 @@ function handleRestart() {
   align-items: center;
   justify-content: center;
   z-index: 50;
-  background: rgba(5, 5, 8, 0.88);
+  background: var(--bg-modal-overlay);
   backdrop-filter: blur(8px);
   animation: result-fade-in 0.3s ease;
 }
 .boss-result__inner {
-  background: linear-gradient(160deg, rgba(17, 17, 24, 0.95) 0%, rgba(10, 10, 15, 0.98) 100%);
+  background: var(--bg-modal-content);
   border-radius: 12px;
   padding: 32px 40px;
   min-width: 300px;
@@ -772,15 +807,15 @@ function handleRestart() {
   display: flex; justify-content: space-between;
   padding: 4px 0; font-size: 13px;
 }
-.boss-result__reward-label { color: rgba(255,255,255,0.4); }
+.boss-result__reward-label { color: rgba(var(--color-overlay-rgb), 0.4); }
 .boss-result__reward-value--exp { color: #6ee7b7; font-weight: 600; }
 .boss-result__reward-value--gold { color: #d4a574; font-weight: 600; }
-.boss-result__defeat-text { color: rgba(255,255,255,0.4); font-size: 13px; margin-bottom: 16px; }
+.boss-result__defeat-text { color: rgba(var(--color-overlay-rgb), 0.4); font-size: 13px; margin-bottom: 16px; }
 
 .boss-result__drops {
   margin-top: 16px;
   padding-top: 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.04);
+  border-top: 1px solid rgba(var(--color-overlay-rgb), 0.04);
 }
 .boss-result__drops-title {
   display: flex;
@@ -788,7 +823,7 @@ function handleRestart() {
   gap: 12px;
   margin-bottom: 14px;
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.3);
+  color: rgba(var(--color-overlay-rgb), 0.3);
   letter-spacing: 0.1em;
 }
 .boss-result__drops-line {
@@ -796,19 +831,65 @@ function handleRestart() {
   height: 1px;
   background: linear-gradient(90deg, transparent, rgba(212, 165, 116, 0.15), rgba(212, 165, 116, 0.25), rgba(212, 165, 116, 0.15), transparent);
 }
-.boss-result__drop-item {
-  text-align: center;
-  padding: 4px 0;
+.boss-result__drop-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: center;
+}
+.boss-result__drop-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 64px;
+  animation: drop-item-in 0.4s ease both;
+}
+.boss-result__drop-card:nth-child(1) { animation-delay: 0s; }
+.boss-result__drop-card:nth-child(2) { animation-delay: 0.08s; }
+.boss-result__drop-card:nth-child(3) { animation-delay: 0.16s; }
+.boss-result__drop-card:nth-child(4) { animation-delay: 0.24s; }
+.boss-result__drop-card:nth-child(5) { animation-delay: 0.32s; }
+.boss-result__drop-card:nth-child(6) { animation-delay: 0.4s; }
+.boss-result__drop-card:nth-child(7) { animation-delay: 0.48s; }
+.boss-result__drop-card:nth-child(8) { animation-delay: 0.56s; }
+.boss-result__drop-icon {
+  width: 54px;
+  height: 54px;
+  border: 2px solid;
+  border-radius: 8px;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-color: rgba(255, 255, 255, 0.03);
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+  cursor: default;
+}
+.boss-result__drop-icon:hover {
+  transform: scale(1.12);
+  box-shadow: 0 0 20px currentColor !important;
 }
 .boss-result__drop-name {
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: 0.05em;
-}
-.boss-result__drop-quality {
   font-size: 11px;
-  color: #d4a574;
-  margin-left: 4px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  text-shadow: 0 0 8px transparent;
+  transition: text-shadow 0.3s;
+}
+.boss-result__drop-card:hover .boss-result__drop-name {
+  text-shadow: 0 0 10px currentColor;
+}
+
+@keyframes drop-item-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .boss-result__actions { display: flex; gap: 10px; justify-content: center; margin-top: 8px; }
@@ -836,12 +917,12 @@ function handleRestart() {
   border-color: rgba(110,231,183,0.3);
 }
 .boss-btn--secondary {
-  background: rgba(255,255,255,0.03);
-  border: 1px solid rgba(255,255,255,0.06);
-  color: rgba(255,255,255,0.5);
+  background: rgba(var(--color-overlay-rgb), 0.03);
+  border: var(--border-section-strong);
+  color: rgba(var(--color-overlay-rgb), 0.5);
 }
 .boss-btn--secondary:hover {
-  background: rgba(255,255,255,0.06);
-  color: rgba(255,255,255,0.7);
+  background: rgba(var(--color-overlay-rgb), 0.06);
+  color: rgba(var(--color-overlay-rgb), 0.7);
 }
 </style>

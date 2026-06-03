@@ -14,6 +14,7 @@ export declare class ArenaService {
         name: any;
         realm: any;
         realmLevel: any;
+        nameEffect: any;
         bonus: number;
         defenseSchemeIndex: number;
     }[]>;

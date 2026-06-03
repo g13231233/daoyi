@@ -16,6 +16,12 @@ class LeaderboardController {
             else if (type === 'power') {
                 result = await services_1.leaderboardService.getPowerRanking();
             }
+            else if (type === 'sect') {
+                result = await services_1.leaderboardService.getSectRanking();
+            }
+            else if (type === 'arena') {
+                result = await services_1.leaderboardService.getArenaRanking();
+            }
             else {
                 result = await services_1.leaderboardService.getCultivationRanking();
             }

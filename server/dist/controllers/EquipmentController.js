@@ -2,7 +2,9 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.equipmentController = exports.EquipmentController = void 0;
 const services_1 = require("../services");
+const models_1 = require("../models");
 const utils_1 = require("../utils");
+const middleware_1 = require("../middleware");
 class EquipmentController {
     async list(req, res, next) {
         try {
@@ -53,6 +55,23 @@ class EquipmentController {
             const { quality } = req.body;
             const result = await services_1.equipmentService.decomposeAllByQuality(characterId, quality);
             res.json({ code: 0, message: '一键分解成功', data: result });
+        }
+        catch (error) {
+            next(error);
+        }
+    }
+    async toggleLock(req, res, next) {
+        try {
+            const characterId = (await (0, utils_1.requireCharacter)(req.user.userId))._id;
+            const { equipmentId } = req.body;
+            if (!equipmentId)
+                throw new middleware_1.AppError(1005, '缺少参数');
+            const equip = await models_1.Equipment.findOne({ _id: equipmentId, characterId });
+            if (!equip)
+                throw new middleware_1.AppError(4001, '装备不存在');
+            equip.locked = !equip.locked;
+            await equip.save();
+            res.json({ code: 0, message: equip.locked ? '已锁定' : '已解锁', data: { locked: equip.locked } });
         }
         catch (error) {
             next(error);

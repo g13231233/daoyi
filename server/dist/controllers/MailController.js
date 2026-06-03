@@ -67,6 +67,16 @@ class MailController {
             next(error);
         }
     }
+    async markAllRead(req, res, next) {
+        try {
+            const characterId = (await (0, utils_1.requireCharacter)(req.user.userId))._id;
+            const result = await services_1.mailService.markAllMailRead(characterId);
+            res.json({ code: 0, message: '全部标记已读', data: result });
+        }
+        catch (error) {
+            next(error);
+        }
+    }
 }
 exports.MailController = MailController;
 exports.mailController = new MailController();

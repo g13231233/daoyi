@@ -8,6 +8,10 @@ export interface IUser extends Document {
   loginAttempts: number;
   lockedUntil: Date | null;
   contact: string;
+  isBanned: boolean;
+  bannedReason: string;
+  bannedAt: Date | null;
+  bannedBy: mongoose.Types.ObjectId | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -47,6 +51,23 @@ const UserSchema = new Schema<IUser>(
     contact: {
       type: String,
       default: '',
+    },
+    isBanned: {
+      type: Boolean,
+      default: false,
+    },
+    bannedReason: {
+      type: String,
+      default: '',
+    },
+    bannedAt: {
+      type: Date,
+      default: null,
+    },
+    bannedBy: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
     },
   },
   {

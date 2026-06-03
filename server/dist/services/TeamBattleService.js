@@ -10,9 +10,11 @@ const middleware_1 = require("../middleware");
 const AttributeService_1 = require("./AttributeService");
 const BattleShared_1 = require("./BattleShared");
 const DropService_1 = require("./DropService");
+const AchievementService_1 = require("./AchievementService");
 const game_1 = require("../types/game");
 const utils_1 = require("../utils");
 const socket_1 = require("../socket");
+const HERB_NAMES = new Set(game_1.FARM_HERBS.map(h => h.name));
 class TeamBattleService {
     rooms = new Map();
     /**
@@ -31,22 +33,42 @@ class TeamBattleService {
         if (team.leaderId.toString() !== leaderId.toString()) {
             throw new middleware_1.AppError(8007, '只有队长可以开始挑战');
         }
+        // Load map config (needed for圣墟 checks)
+        const mapConfig = game_1.MAP_CONFIG.find(m => m.id === team.mapId);
+        if (!mapConfig)
+            throw new middleware_1.AppError(7001, '地图不存在');
         // Check stamina for all members
         const members = await models_1.Character.find({ _id: { $in: team.members } });
+        const staminaCost = mapConfig.type === '圣墟' ? 10 : 5;
         for (const member of members) {
-            if (member.stamina < 5) {
-                throw new middleware_1.AppError(7002, `队员 ${member.name} 体力不足`);
+            if (member.stamina < staminaCost) {
+                throw new middleware_1.AppError(7002, `队员 ${member.name} 体力不足，需要 ${staminaCost} 点体力`);
+            }
+        }
+        // 圣墟特殊检查
+        if (mapConfig.type === '圣墟') {
+            // 强制满 4 人
+            if (team.members.length < 4) {
+                throw new middleware_1.AppError(8011, '圣墟需 4 人组队才能开始');
+            }
+            for (const member of members) {
+                if (!member.heavenTokens || member.heavenTokens < 1) {
+                    throw new middleware_1.AppError(7002, `队员 ${member.name} 仙界令牌不足`);
+                }
             }
         }
         // Deduct stamina
         for (const member of members) {
-            member.stamina -= 5;
+            member.stamina -= staminaCost;
             await member.save();
         }
-        // Load map config
-        const mapConfig = game_1.MAP_CONFIG.find(m => m.id === team.mapId);
-        if (!mapConfig)
-            throw new middleware_1.AppError(7001, '地图不存在');
+        // 圣墟扣除仙界令牌
+        if (mapConfig.type === '圣墟') {
+            for (const member of members) {
+                member.heavenTokens -= 1;
+                await member.save();
+            }
+        }
         if (!mapConfig.waves)
             throw new middleware_1.AppError(7003, '该地图没有波次配置');
         const wave1Ids = mapConfig.waves[1];
@@ -79,6 +101,9 @@ class TeamBattleService {
             for (const buff of tbActiveBuffs) {
                 if (buff.effect?.reviveHpPct) {
                     playerState.autoRescuePct = Math.max(playerState.autoRescuePct, buff.effect.reviveHpPct);
+                }
+                if (buff.effect?.reviveFullPct) {
+                    playerState.autoRescueFullPct = Math.max(playerState.autoRescueFullPct, buff.effect.reviveFullPct);
                 }
                 if (buff.effect?.shieldBattlePct) {
                     playerState.shield = Math.floor(playerState.maxHp * buff.effect.shieldBattlePct);
@@ -140,6 +165,7 @@ class TeamBattleService {
             targetMonsterId: null,
             finished: false,
             victory: false,
+            battleStartTime: Date.now(),
         };
         this.rooms.set(teamId, room);
         // Update team status
@@ -149,7 +175,12 @@ class TeamBattleService {
         for (const member of memberStates) {
             const interval = this.getAttackInterval(member.playerState.speed);
             const timer = setInterval(() => {
-                this.entityAttack(teamId, 'player', member.characterId.toString());
+                try {
+                    this.entityAttack(teamId, 'player', member.characterId.toString());
+                }
+                catch (e) {
+                    console.error(`[TeamBattle] playerAttack error:`, e);
+                }
             }, interval);
             room.attackTimers.set(`player:${member.characterId}`, timer);
         }
@@ -157,13 +188,23 @@ class TeamBattleService {
         for (const monster of monsterStates) {
             const interval = this.getAttackInterval(monster.speed);
             const timer = setInterval(() => {
-                this.entityAttack(teamId, 'monster', String(monster.id));
+                try {
+                    this.entityAttack(teamId, 'monster', String(monster.id));
+                }
+                catch (e) {
+                    console.error(`[TeamBattle] monsterAttack error:`, e);
+                }
             }, interval);
             room.attackTimers.set(`monster:${monster.id}`, timer);
         }
         // Status tick for burn/regen/cooldowns
         room.statusTimer = setInterval(() => {
-            this.processStatusTick(teamId);
+            try {
+                this.processStatusTick(teamId);
+            }
+            catch (e) {
+                console.error(`[TeamBattle] statusTick error for ${teamId}:`, e);
+            }
         }, 1000);
         // Broadcast battle started
         return {
@@ -198,7 +239,14 @@ class TeamBattleService {
                     this.endTeamBattle(teamId, true);
                 return;
             }
-            const target = aliveMonsters[Math.floor(Math.random() * aliveMonsters.length)];
+            // Respect targetMonsterId (focus fire) when set and target is still alive
+            let target = null;
+            if (room.targetMonsterId != null) {
+                target = aliveMonsters.find(m => m.id === room.targetMonsterId);
+            }
+            if (!target) {
+                target = aliveMonsters[Math.floor(Math.random() * aliveMonsters.length)];
+            }
             // Dodge check
             if (target.dodge > 0 && (0, utils_1.rollChance)(target.dodge)) {
                 const io = (0, socket_1.getIO)();
@@ -216,13 +264,23 @@ class TeamBattleService {
                 return;
             }
             const isCrit = (0, utils_1.rollChance)(member.playerState.critRate / 100);
-            const dmg = (0, utils_1.calculateDamage)(member.playerState.attack, target.defense, 1.0, isCrit, member.playerState.critDmg / 100);
+            const effectiveDef = Math.floor(target.defense * (1 - (member.playerState.penetrate || 0)));
+            const dmg = (0, utils_1.calculateDamage)(member.playerState.attack, effectiveDef, 1.0, isCrit, member.playerState.critDmg / 100);
             let remainingDmg = dmg.damage;
             let shieldAbsorbed = 0;
-            if (target.shield > 0) {
-                shieldAbsorbed = Math.min(target.shield, remainingDmg);
-                target.shield -= shieldAbsorbed;
-                remainingDmg -= shieldAbsorbed;
+            if (target.shield > 0 && remainingDmg > 0) {
+                if (member.playerState.penetratePct > 0) {
+                    // 破甲秘术: penetrate% bypasses shield
+                    const pen = Math.floor(remainingDmg * member.playerState.penetratePct);
+                    shieldAbsorbed = Math.min(target.shield, remainingDmg - pen);
+                    target.shield -= shieldAbsorbed;
+                    remainingDmg -= shieldAbsorbed;
+                }
+                else {
+                    shieldAbsorbed = Math.min(target.shield, remainingDmg);
+                    target.shield -= shieldAbsorbed;
+                    remainingDmg -= shieldAbsorbed;
+                }
             }
             target.hp -= remainingDmg;
             if (remainingDmg > 0)
@@ -248,7 +306,7 @@ class TeamBattleService {
             // 太阴冥咒 — Monster counterattack when hit
             let heartDemonDmg = 0;
             if (target.heartDemonTrigger > 0 && remainingDmg > 0 && (0, utils_1.rollChance)(target.heartDemonTrigger)) {
-                heartDemonDmg = Math.floor(member.playerState.attack * target.heartDemonDmg);
+                heartDemonDmg = Math.floor(target.attack * target.heartDemonDmg);
                 member.playerState.hp -= heartDemonDmg;
                 if (target.stealRate > 0) {
                     target.hp = Math.min(target.maxHp, target.hp + Math.floor(heartDemonDmg * target.stealRate));
@@ -317,10 +375,11 @@ class TeamBattleService {
                 return;
             }
             const target = aliveMembers[Math.floor(Math.random() * aliveMembers.length)];
-            // Dodge check (with 御火秘典 burn dodge bonus, cap 50%)
-            const dodgeChance = target.playerState.monsterBurnRemaining > 0
+            // Dodge check (with 御火秘典 burn dodge bonus, cap 50%, reduced by monster hit)
+            const rawDodge = (target.playerState.monsterBurnRemaining || 0) > 0
                 ? Math.min(0.50, target.playerState.dodge / 100 + (target.playerState.burnDodgePct || 0))
                 : target.playerState.dodge / 100;
+            const dodgeChance = Math.max(0, rawDodge - (monster.hit || 0));
             if ((0, utils_1.isDodged)(dodgeChance)) {
                 const io = (0, socket_1.getIO)();
                 io.to(`team:${teamId}`).emit('team:entityAttack', {
@@ -337,19 +396,44 @@ class TeamBattleService {
                 return;
             }
             const monsterCrit = monster.critRate > 0 && (0, utils_1.rollChance)(monster.critRate);
-            const dmg = (0, utils_1.calculateDamage)(monster.attack, target.playerState.defense, 1.0, monsterCrit, monster.critDmg);
+            const effectivePlayerDef = Math.floor(target.playerState.defense * (1 - (monster.penetrate || 0)));
+            const dmg = (0, utils_1.calculateDamage)(monster.attack, effectivePlayerDef, 1.0, monsterCrit, monster.critDmg);
             let actualDmg = dmg.damage;
             let shieldAbsorbed = 0;
-            if (target.playerState.shield > 0) {
-                shieldAbsorbed = Math.min(target.playerState.shield, actualDmg);
-                target.playerState.shield -= shieldAbsorbed;
-                actualDmg -= shieldAbsorbed;
+            if (target.playerState.shield > 0 && actualDmg > 0) {
+                if (monster.penetratePct > 0) {
+                    // 破甲秘术: penetrate% bypasses shield
+                    const pen = Math.floor(actualDmg * monster.penetratePct);
+                    shieldAbsorbed = Math.min(target.playerState.shield, actualDmg - pen);
+                    target.playerState.shield -= shieldAbsorbed;
+                    actualDmg -= shieldAbsorbed;
+                }
+                else {
+                    shieldAbsorbed = Math.min(target.playerState.shield, actualDmg);
+                    target.playerState.shield -= shieldAbsorbed;
+                    actualDmg -= shieldAbsorbed;
+                }
             }
             // 玄甲真经 — Damage reduction
             if (target.playerState.dmgReduction > 0 && actualDmg > 0) {
                 actualDmg = Math.max(1, Math.floor(actualDmg * (1 - target.playerState.dmgReduction)));
             }
             target.playerState.hp -= actualDmg;
+            // 反震 — Reflect damage back to monster
+            if (target.playerState.thorns > 0 && actualDmg > 0) {
+                const reflectDmg = Math.max(1, Math.floor(actualDmg * target.playerState.thorns));
+                monster.hp -= reflectDmg;
+            }
+            // 太阴冥咒 — Counterattack when hit
+            if (target.playerState.heartDemonTrigger > 0 && actualDmg > 0 && (0, utils_1.rollChance)(target.playerState.heartDemonTrigger)) {
+                const hd = Math.floor(target.playerState.attack * (target.playerState.heartDemonDmg || 0));
+                if (hd > 0) {
+                    monster.hp -= hd;
+                    if (target.playerState.stealRate > 0) {
+                        target.playerState.hp = Math.min(target.playerState.maxHp, target.playerState.hp + Math.floor(hd * target.playerState.stealRate));
+                    }
+                }
+            }
             // 金钟神笈 — Gain shield when hit
             let shieldGain = 0;
             if (target.playerState.shieldPct > 0 && actualDmg > 0) {
@@ -459,6 +543,9 @@ class TeamBattleService {
                 monster.hp -= burnDmg;
                 monster.burnRemaining -= 1;
                 hasStatusDamage = true;
+            }
+            if (monster.burnRemaining <= 0) {
+                monster.healBlocked = false;
             }
         }
         // Monster regen (回春要术)
@@ -611,6 +698,7 @@ class TeamBattleService {
         room.currentWave = nextWave;
         const waveConfigs = game_1.MONSTER_CONFIG.filter(m => waveIds.includes(m.id));
         room.monsters = (0, BattleShared_1.buildMonsterStates)(waveConfigs);
+        room.targetMonsterId = null; // target dead, clear focus
         // Stop only old monster timers, then start new ones (player timers keep running)
         for (const [key, timer] of room.attackTimers) {
             if (key.startsWith('monster:')) {
@@ -657,6 +745,45 @@ class TeamBattleService {
                         member.shield = 0;
                         member.isInBattle = false;
                         await member.save();
+                    }
+                    // 圣墟胜利——记录竞速成绩
+                    const shengxuConfig = game_1.MAP_CONFIG.find(m => m.id === room.mapId);
+                    if (shengxuConfig?.type === '圣墟' && room.battleStartTime) {
+                        try {
+                            const clearTime = Math.floor((Date.now() - room.battleStartTime) / 1000);
+                            const memberInfos = room.members.map(m => {
+                                const cm = members.find(cm => cm._id.toString() === m.characterId.toString());
+                                return {
+                                    characterId: m.characterId,
+                                    name: m.name,
+                                    realm: cm?.realm || '道尊',
+                                    realmLevel: cm?.realmLevel || 9,
+                                };
+                            });
+                            await models_1.SpeedRunRecord.create({
+                                teamId: new mongoose_1.default.Types.ObjectId(teamId),
+                                mapId: room.mapId,
+                                clearTime,
+                                members: memberInfos,
+                                clearedAt: new Date(),
+                            });
+                        }
+                        catch (err) {
+                            console.error('[TeamBattle] Failed to save speedrun record:', err);
+                        }
+                    }
+                    // 成就追踪：组队战斗胜利 + 击杀数
+                    try {
+                        const teamKillCount = game_1.MAP_CONFIG.find(m => m.id === room.mapId)?.monsterCount || 0;
+                        for (const member of members) {
+                            await AchievementService_1.achievementService.updateProgress(member._id.toString(), 'team_win', 1);
+                            if (teamKillCount > 0) {
+                                await AchievementService_1.achievementService.updateProgress(member._id.toString(), 'kill_monster', teamKillCount);
+                            }
+                        }
+                    }
+                    catch (e) {
+                        console.error('[Achievement] Failed to update team battle achievements:', e);
                     }
                 }
             }
@@ -782,24 +909,50 @@ class TeamBattleService {
                     }
                 }
             }
-            // ── Pill drops (pill maps only) ──
-            if (mapConfig && mapConfig.pillDropRate && mapConfig.pillDropRate > 0) {
+            // ── Herb + 灵泉 + 异火 drops (herb maps only) ──
+            if (mapConfig && mapConfig.herbDropRate && mapConfig.herbDropRate > 0) {
                 for (const monster of game_1.MONSTER_CONFIG.filter(m => m.mapId === room.mapId)) {
-                    if (Math.random() < mapConfig.pillDropRate) {
-                        const pill = DropService_1.dropService.generatePillDrop(mapConfig.pillQualityRatio);
-                        if (pill) {
+                    // 草药掉落
+                    if (Math.random() < mapConfig.herbDropRate) {
+                        const herb = DropService_1.dropService.generateHerbDrop(mapConfig.herbQualityRatio);
+                        if (herb) {
                             items.push({
                                 memberId: member._id.toString(),
                                 memberName: member.name,
-                                type: pill.type,
-                                name: pill.name,
-                                quality: pill.quality,
-                                quantity: pill.quantity,
+                                type: herb.type,
+                                name: herb.name,
+                                quality: herb.quality,
+                                quantity: herb.quantity,
                             });
-                            // Store in character inventory
-                            const current = member.pillInventory?.get(pill.name) || 0;
-                            member.pillInventory.set(pill.name, current + pill.quantity);
+                            // 草药进 materialInventory（炼丹系统从此取材料）
+                            const curHerb = member.materialInventory?.get(herb.name) || 0;
+                            member.materialInventory.set(herb.name, curHerb + herb.quantity);
+                            member.markModified('materialInventory');
                         }
+                    }
+                    // 灵泉 8%
+                    if (Math.random() < 0.08) {
+                        items.push({
+                            memberId: member._id.toString(),
+                            memberName: member.name,
+                            type: 'material',
+                            name: '灵泉',
+                            quantity: 1,
+                        });
+                        const cur = member.pillInventory?.get('灵泉') || 0;
+                        member.pillInventory.set('灵泉', cur + 1);
+                    }
+                    // 异火 5%
+                    if (Math.random() < 0.05) {
+                        items.push({
+                            memberId: member._id.toString(),
+                            memberName: member.name,
+                            type: 'material',
+                            name: '异火',
+                            quantity: 1,
+                        });
+                        const cur = member.pillInventory?.get('异火') || 0;
+                        member.pillInventory.set('异火', cur + 1);
                     }
                 }
             }
@@ -821,7 +974,109 @@ class TeamBattleService {
                     }
                 }
             }
+            // ── 挑战书 drop (凡间 maps only, 1% per monster) ──
+            if (mapConfig && mapConfig.type === '凡间') {
+                for (const _ of game_1.MONSTER_CONFIG.filter(m => m.mapId === room.mapId)) {
+                    if (Math.random() < 0.01) {
+                        const current = member.pillInventory?.get('挑战书') || 0;
+                        member.pillInventory.set('挑战书', current + 1);
+                        items.push({
+                            memberId: member._id.toString(),
+                            memberName: member.name,
+                            type: 'challenge_book',
+                            name: '挑战书',
+                            quality: '金色',
+                            quantity: 1,
+                        });
+                    }
+                }
+            }
+            // ── 圣墟专属掉落 ──
+            if (mapConfig && mapConfig.type === '圣墟') {
+                for (const _ of game_1.MONSTER_CONFIG.filter(m => m.mapId === room.mapId)) {
+                    if (Math.random() < 0.01) {
+                        items.push({
+                            memberId: member._id.toString(),
+                            memberName: member.name,
+                            type: 'material',
+                            name: '天界令牌',
+                            quantity: 1,
+                        });
+                        const cur = member.pillInventory?.get('天界令牌') || 0;
+                        member.pillInventory.set('天界令牌', cur + 1);
+                    }
+                    if (Math.random() < 0.05) {
+                        const qty = (0, utils_1.randomInt)(1, 3);
+                        items.push({
+                            memberId: member._id.toString(),
+                            memberName: member.name,
+                            type: 'material',
+                            name: '功法残卷',
+                            quantity: qty,
+                        });
+                        const cur = member.pillInventory?.get('功法残卷') || 0;
+                        member.pillInventory.set('功法残卷', cur + qty);
+                    }
+                    if (Math.random() < 0.03) {
+                        items.push({
+                            memberId: member._id.toString(),
+                            memberName: member.name,
+                            type: 'material',
+                            name: '天机密令',
+                            quantity: 1,
+                        });
+                        const cur = member.pillInventory?.get('天机密令') || 0;
+                        member.pillInventory.set('天机密令', cur + 1);
+                    }
+                    if (Math.random() < 0.02) {
+                        items.push({
+                            memberId: member._id.toString(),
+                            memberName: member.name,
+                            type: 'material',
+                            name: '仙界令牌',
+                            quantity: 1,
+                        });
+                        member.heavenTokens = (member.heavenTokens || 0) + 1;
+                    }
+                    if (Math.random() < 0.02) {
+                        items.push({
+                            memberId: member._id.toString(),
+                            memberName: member.name,
+                            type: 'challenge_book',
+                            name: '挑战书',
+                            quality: '金色',
+                            quantity: 1,
+                        });
+                        const cur = member.pillInventory?.get('挑战书') || 0;
+                        member.pillInventory.set('挑战书', cur + 1);
+                    }
+                }
+            }
             await member.save();
+        }
+        // Broadcast 彩色 drops to all players
+        try {
+            const colorfulItems = items.filter((item) => item.quality === '彩色');
+            if (colorfulItems.length > 0) {
+                const io = (0, socket_1.getIO)();
+                for (const item of colorfulItems) {
+                    const itemType = item.type === 'equipment' ? '装备' : '功法';
+                    io.emit('chat:message', {
+                        channel: 'world',
+                        from: '系统',
+                        content: `恭喜 ${item.memberName} 在组队战斗中获得了${itemType}【${item.name}】！`,
+                        time: new Date().toISOString(),
+                        segments: [
+                            { text: `恭喜 ${item.memberName} 在组队战斗中获得了${itemType}【` },
+                            { text: item.name, color: '彩色' },
+                            { text: '】！' },
+                        ],
+                    });
+                }
+            }
+        }
+        catch (e) {
+            console.error('[TeamBattle] Failed to broadcast colorful drop:', e);
         }
         return {
             expPerMember,
@@ -926,6 +1181,9 @@ class TeamBattleService {
                 if (buff.effect?.reviveHpPct) {
                     playerState.autoRescuePct = Math.max(playerState.autoRescuePct, buff.effect.reviveHpPct);
                 }
+                if (buff.effect?.reviveFullPct) {
+                    playerState.autoRescueFullPct = Math.max(playerState.autoRescueFullPct, buff.effect.reviveFullPct);
+                }
                 if (buff.effect?.shieldBattlePct) {
                     playerState.shield = Math.floor(playerState.maxHp * buff.effect.shieldBattlePct);
                 }
@@ -983,7 +1241,12 @@ class TeamBattleService {
         for (const member of room.members) {
             const interval = this.getAttackInterval(member.playerState.speed);
             const timer = setInterval(() => {
-                this.entityAttack(teamId, 'player', member.characterId.toString());
+                try {
+                    this.entityAttack(teamId, 'player', member.characterId.toString());
+                }
+                catch (e) {
+                    console.error(`[TeamBattle] playerAttack error:`, e);
+                }
             }, interval);
             room.attackTimers.set(`player:${member.characterId}`, timer);
         }
@@ -1022,6 +1285,8 @@ class TeamBattleService {
             shield: Math.floor(m.shield),
             burnRemaining: m.burnRemaining,
             healBlocked: m.healBlocked,
+            debuffRemaining: m.debuffRemaining,
+            hotRemaining: m.hotRemaining,
         }));
     }
     serializeMembers(members) {
@@ -1037,7 +1302,9 @@ class TeamBattleService {
             critRate: m.playerState.critRate,
             shield: Math.floor(m.playerState.shield),
             monsterBurnRemaining: m.playerState.monsterBurnRemaining || 0,
+            monsterDebuffRemaining: m.playerState.monsterDebuffRemaining || 0,
             healBlocked: m.playerState.healBlocked || false,
+            hotRemaining: m.playerState.hotRemaining || 0,
             isAlive: m.isAlive,
             lastSkillUsed: m.lastSkillUsed,
             skills: m.skills.map(s => ({

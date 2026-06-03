@@ -16,7 +16,7 @@ export declare class ShopService {
         quantity: number;
         isFree: boolean;
         isPaid: boolean;
-    }>;
+    } | null>;
     /**
      * Draw a pill (free or paid using 天机密令)
      */

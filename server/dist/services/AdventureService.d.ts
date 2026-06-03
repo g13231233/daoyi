@@ -1,60 +1,47 @@
-import mongoose from 'mongoose';
 import { AdventureItem, AdventureLogEntry } from '../models';
 export declare class AdventureService {
-    private adventureTimers;
-    /**
-     * Start adventuring
-     */
     startAdventure(userId: string): Promise<{
         isAdventuring: boolean;
     }>;
-    /**
-     * End adventuring manually — items go to bag
-     */
     endAdventure(userId: string): Promise<{
         totalExp: number;
         totalStones: number;
         itemCount: number;
         items: string[];
     }>;
-    /**
-     * Auto-stop adventure — items go to mail
-     */
-    autoStopAdventure(characterId: mongoose.Types.ObjectId): Promise<void>;
-    /**
-     * Get adventure status
-     */
     getStatus(userId: string): Promise<{
         isAdventuring: boolean;
-        adventureStartedAt: number | null;
+        adventureStartedAt: null;
+        adventureItems: any;
+        adventureLog: any;
+        autoStopped: boolean;
+    } | {
+        isAdventuring: boolean;
+        adventureStartedAt: number;
         adventureItems: AdventureItem[];
         adventureLog: AdventureLogEntry[];
         autoStopped: boolean;
     }>;
     /**
-     * Schedule next random event for a character
+     * 计算并补发所有未处理的 tick
+     * @returns hitMax — 是否已达 8 小时上限
      */
-    private scheduleNextEvent;
+    private processPendingTicks;
+    private readonly EVENTS;
+    private pickEvent;
+    /** 按境界选取合适品质的草药 */
+    private pickHerbByRealm;
+    /** 按境界限制的品质roll — 产草药/物品用 */
+    private rollQualityByRealm;
     /**
-     * Trigger a random event for a character. Returns true if adventure is still active.
+     * 单个 tick —— 丰富事件 + 新奖励表
      */
-    private triggerEvent;
+    private generateTickRewards;
     /**
-     * Generate a random event
+     * 生成事件文案 + 收获摘要
      */
-    private generateEvent;
-    /**
-     * Generate rewards based on event type and character realm
-     */
-    private generateRewards;
-    /**
-     * Create an equipment item during adventure (stored as data, not in DB)
-     */
-    private createAdventureEquipment;
-    /**
-     * Cancel pending timer for a character
-     */
-    private cancelTimer;
+    private buildEventDescription;
+    private autoStopAndReturn;
 }
 export declare const adventureService: AdventureService;
 //# sourceMappingURL=AdventureService.d.ts.map

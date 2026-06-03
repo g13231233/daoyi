@@ -17,8 +17,14 @@ export interface IEquipment extends Document {
         dodge?: number;
     };
     affixes: IAffix[];
+    enchant?: {
+        type: string;
+        value: number;
+        label: string;
+    };
     isEquipped: boolean;
     enhanceLevel: number;
+    locked: boolean;
     createdAt: Date;
 }
 export declare const Equipment: mongoose.Model<IEquipment, {}, {}, {}, mongoose.Document<unknown, {}, IEquipment, {}, {}> & IEquipment & Required<{

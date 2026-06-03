@@ -70,6 +70,23 @@ const UserSchema = new mongoose_1.Schema({
         type: String,
         default: '',
     },
+    isBanned: {
+        type: Boolean,
+        default: false,
+    },
+    bannedReason: {
+        type: String,
+        default: '',
+    },
+    bannedAt: {
+        type: Date,
+        default: null,
+    },
+    bannedBy: {
+        type: mongoose_1.Schema.Types.ObjectId,
+        ref: 'User',
+        default: null,
+    },
 }, {
     timestamps: true,
 });

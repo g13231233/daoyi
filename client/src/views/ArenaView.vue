@@ -2,6 +2,7 @@
 import { ref, onMounted, computed, onUnmounted } from 'vue'
 import { useCharacterStore } from '../stores/character'
 import { useUiStore } from '../stores/ui'
+import { useNameEffect } from '../composables/useNameEffect'
 import { getArenaRanking, arenaOccupy, arenaStartBattle, arenaBattleTick, arenaFinishBattle, arenaSetDefenseScheme, getSkillSchemes } from '../services/gameApi'
 
 import MonsterUnit from '../components/battle/MonsterUnit.vue'
@@ -77,6 +78,13 @@ function processDamageFloats(dns: any[]) {
       }
       continue
     }
+    // Status text (value=0 with label): 禁疗!, 灼烧, 寒蚀!, 木灵 等
+    if (dn.value <= 0 && dn.label) {
+      const tgt: 'player' | 'monster' = dn.target === -1 ? 'player' : 'monster'
+      const st = dn.type === 'regen' ? 'heal' : dn.type
+      addFloat(dn.label, st, tgt, 0)
+      continue
+    }
     if (dn.value <= 0) continue
 
     if (dn.type === 'player_attack') {
@@ -86,7 +94,12 @@ function processDamageFloats(dns: any[]) {
         addFloat(`${dn.value}`, 'player_attack', 'monster', 0)
       }
     } else if (dn.type === 'monster_attack' && dn.value > 0) {
-      addFloat(`${dn.value}`, 'monster_attack', 'player', 0)
+      const prefix = dn.label ? `${dn.label} ` : ''
+      if (dn.isCrit) {
+        addFloat(`${prefix}暴击 ${dn.value}`, 'crit', 'player', 0)
+      } else {
+        addFloat(`${prefix}${dn.value}`, 'monster_attack', 'player', 0)
+      }
     } else if (dn.type === 'skill' && dn.value > 0) {
       addFloat(`${dn.label || ''} ${dn.value}`.trim(), 'skill', 'monster', 0)
     } else if (dn.type === 'burn' && dn.value > 0) {
@@ -134,7 +147,7 @@ async function handleOccupy(rank: number) {
     ui.showToast(`成功占领第${rank}名！修炼加成 +${(r.data.bonus * 100).toFixed(0)}%`, 'success')
     loadRanking()
   } catch (e: any) {
-    ui.showToast(e?.message || e?.response?.data?.message || '占领失败', 'error')
+    ui.showToast(e?.message || '占领失败', 'error')
   } finally { actionLoading.value = false }
 }
 
@@ -167,7 +180,7 @@ async function handleChallenge(targetRankNum: number) {
     // Start auto-battle loop
     battleTickLoop()
   } catch (e: any) {
-    ui.showToast(e?.message || e?.response?.data?.message || '启动挑战失败', 'error')
+    ui.showToast(e?.message || '启动挑战失败', 'error')
     battleActive.value = false
   }
 }
@@ -241,7 +254,7 @@ async function endBattle(victory: boolean) {
     }
     loadRanking()
   } catch (e: any) {
-    ui.showToast(e?.message || e?.response?.data?.message || '结算失败', 'error')
+    ui.showToast(e?.message || '结算失败', 'error')
     battleResult.value = { victory, error: true }
   } finally {
     battleActive.value = false
@@ -277,7 +290,7 @@ async function handleSchemeChange(schemeIndex: number, rank?: number) {
     }
     ui.showToast('防守方案已更新', 'success')
   } catch (e: any) {
-    ui.showToast(e?.message || e?.response?.data?.message || '设置失败', 'error')
+    ui.showToast(e?.message || '设置失败', 'error')
   }
 }
 
@@ -344,7 +357,7 @@ function selectScheme(schemeIndex: number, rank: number) {
                : entry.rank <= 3
                  ? 'border-gold-400/10 card-gold'
                  : 'border-white/[0.04] hover:border-white/[0.08]'"
-             :style="entry.rank <= 3 ? {} : { background: 'rgba(255,255,255,0.01)' }">
+             :style="entry.rank <= 3 ? {} : { background: 'rgba(var(--color-overlay-rgb), 0.01)' }">
           <div class="flex items-center gap-3">
             <!-- Rank badge -->
             <div class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 text-center"
@@ -360,9 +373,8 @@ function selectScheme(schemeIndex: number, rank: number) {
 
             <!-- Player info -->
             <div>
-              <div class="text-sm font-bold" :class="entry.characterId ? 'text-depth-100' : 'text-depth-500'">
+              <div class="text-sm font-bold" :class="entry.characterId ? (entry.nameEffect ? 'name-effect--' + entry.nameEffect : 'text-depth-100') : 'text-depth-500'">
                 {{ entry.characterId ? entry.name : '空位' }}
-                <span v-if="entry.characterId === characterStore.character?.characterId" class="text-[10px] text-jade-400 ml-1.5">（我）</span>
               </div>
               <div v-if="entry.characterId" class="mt-0.5">
                 <span class="inline-block text-[10px] leading-none px-1.5 py-1 rounded-sm text-jade-300"
@@ -390,7 +402,7 @@ function selectScheme(schemeIndex: number, rank: number) {
               <!-- Dropdown menu -->
               <div v-if="showSchemeMenu === entry.rank"
                    class="absolute right-0 top-full mt-1 z-50 min-w-full rounded-lg overflow-hidden"
-                   style="background: rgba(10,10,15,0.98); border: 1px solid rgba(110,231,183,0.15); box-shadow: 0 8px 32px rgba(0,0,0,0.5);">
+                   style="background: rgba(var(--color-depth-900-rgb), 0.98); border: 1px solid rgba(110,231,183,0.15); box-shadow: 0 8px 32px rgba(0,0,0,0.5);">
                 <button v-for="s in schemes" :key="s.schemeIndex"
                         @click="selectScheme(s.schemeIndex, entry.rank)"
                         class="block w-full text-left px-3 py-2 text-[11px] transition-colors duration-150"
@@ -544,7 +556,7 @@ function selectScheme(schemeIndex: number, rank: number) {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(5, 5, 8, 0.92);
+  background: var(--bg-modal-overlay);
   backdrop-filter: blur(10px);
   animation: arena-fade-in 0.3s ease;
   padding: 16px;
@@ -563,8 +575,8 @@ function selectScheme(schemeIndex: number, rank: number) {
   align-items: center;
   justify-content: space-between;
   padding: 10px 14px;
-  background: linear-gradient(160deg, rgba(17, 17, 24, 0.95) 0%, rgba(10, 10, 15, 0.98) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.04);
+  background: var(--bg-modal-content);
+  border: var(--border-section);
   border-radius: 0.5rem;
   gap: 8px;
 }
@@ -578,9 +590,9 @@ function selectScheme(schemeIndex: number, rank: number) {
   border-radius: 999px; font-weight: 500;
 }
 .arena-topbar__status.status--待战 {
-  background: rgba(255,255,255,0.03);
-  border: 1px solid rgba(255,255,255,0.06);
-  color: rgba(255,255,255,0.4);
+  background: rgba(var(--color-overlay-rgb), 0.03);
+  border: var(--border-section-strong);
+  color: rgba(var(--color-overlay-rgb), 0.4);
 }
 .arena-topbar__status.status--战斗中 {
   background: rgba(110,231,183,0.1);
@@ -620,7 +632,7 @@ function selectScheme(schemeIndex: number, rank: number) {
   line-height: 1;
 }
 .arena-topbar__floor-label {
-  font-size: 12px; color: rgba(255,255,255,0.3);
+  font-size: 12px; color: rgba(var(--color-overlay-rgb), 0.3);
   margin-left: 2px;
 }
 
@@ -632,24 +644,24 @@ function selectScheme(schemeIndex: number, rank: number) {
   justify-content: center;
   border: none;
   border-radius: 4px;
-  background: rgba(255,255,255,0.04);
-  color: rgba(255,255,255,0.3);
+  background: rgba(var(--color-overlay-rgb), 0.04);
+  color: rgba(var(--color-overlay-rgb), 0.3);
   font-size: 14px;
   cursor: pointer;
   transition: all 0.2s;
   font-family: inherit;
 }
 .arena-topbar__close-btn:hover {
-  background: rgba(255,255,255,0.08);
-  color: rgba(255,255,255,0.6);
+  background: rgba(var(--color-overlay-rgb), 0.08);
+  color: rgba(var(--color-overlay-rgb), 0.6);
 }
 
 /* ===== Arena Field ===== */
 .arena-field {
   position: relative;
   border-radius: 0.5rem;
-  background: linear-gradient(160deg, rgba(17, 17, 24, 0.95) 0%, rgba(10, 10, 15, 0.98) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.04);
+  background: var(--bg-modal-content);
+  border: var(--border-section);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
   padding: 28px 16px;
   overflow: hidden;
@@ -781,7 +793,7 @@ function selectScheme(schemeIndex: number, rank: number) {
   align-items: center;
   justify-content: center;
   z-index: 70;
-  background: rgba(5, 5, 8, 0.88);
+  background: var(--bg-modal-overlay);
   backdrop-filter: blur(8px);
   animation: result-fade-in 0.3s ease;
   border-radius: 0.5rem;
@@ -798,8 +810,8 @@ function selectScheme(schemeIndex: number, rank: number) {
   justify-content: center;
   border: none;
   border-radius: 4px;
-  background: rgba(255,255,255,0.04);
-  color: rgba(255,255,255,0.3);
+  background: rgba(var(--color-overlay-rgb), 0.04);
+  color: rgba(var(--color-overlay-rgb), 0.3);
   font-size: 14px;
   cursor: pointer;
   transition: all 0.2s;
@@ -807,11 +819,11 @@ function selectScheme(schemeIndex: number, rank: number) {
   font-family: inherit;
 }
 .arena-result__close:hover {
-  background: rgba(255,255,255,0.08);
-  color: rgba(255,255,255,0.6);
+  background: rgba(var(--color-overlay-rgb), 0.08);
+  color: rgba(var(--color-overlay-rgb), 0.6);
 }
 .arena-result__inner {
-  background: linear-gradient(160deg, rgba(17, 17, 24, 0.95) 0%, rgba(10, 10, 15, 0.98) 100%);
+  background: var(--bg-modal-content);
   border-radius: 12px;
   padding: 32px 40px;
   min-width: 300px;
@@ -842,10 +854,10 @@ function selectScheme(schemeIndex: number, rank: number) {
   display: flex; justify-content: space-between;
   padding: 4px 0; font-size: 13px;
 }
-.arena-result__reward-label { color: rgba(255,255,255,0.4); }
+.arena-result__reward-label { color: rgba(var(--color-overlay-rgb), 0.4); }
 .arena-result__reward-value--exp { color: #6ee7b7; font-weight: 600; }
 .arena-result__reward-value--gold { color: #d4a574; font-weight: 600; }
-.arena-result__defeat-text { color: rgba(255,255,255,0.4); font-size: 13px; margin-bottom: 16px; }
+.arena-result__defeat-text { color: rgba(var(--color-overlay-rgb), 0.4); font-size: 13px; margin-bottom: 16px; }
 .arena-result__actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
 
 @keyframes result-fade-in {
@@ -871,13 +883,13 @@ function selectScheme(schemeIndex: number, rank: number) {
   border-color: rgba(110,231,183,0.3);
 }
 .arena-btn--secondary {
-  background: rgba(255,255,255,0.03);
-  border: 1px solid rgba(255,255,255,0.06);
-  color: rgba(255,255,255,0.5);
+  background: rgba(var(--color-overlay-rgb), 0.03);
+  border: var(--border-section-strong);
+  color: rgba(var(--color-overlay-rgb), 0.5);
 }
 .arena-btn--secondary:hover {
-  background: rgba(255,255,255,0.06);
-  color: rgba(255,255,255,0.7);
+  background: rgba(var(--color-overlay-rgb), 0.06);
+  color: rgba(var(--color-overlay-rgb), 0.7);
 }
 
 .arena-battle-container .ink-divider {

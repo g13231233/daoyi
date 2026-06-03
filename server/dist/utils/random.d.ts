@@ -1,7 +1,7 @@
 /**
  * Calculate actual damage using the game formula:
- * Physical damage = attackDamage × (100 / (100 + targetDefense))
- * Skill damage = skillDamage × skillMultiplier × (100 / (100 + targetDefense))
+ * Physical damage = attackDamage × (300 / (300 + targetDefense))
+ * Skill damage = skillDamage × skillMultiplier × (300 / (300 + targetDefense))
  * Crit damage = damage × critDamageMultiplier
  */
 export declare function calculateDamage(attackerAttack: number, targetDefense: number, skillMultiplier?: number, isCrit?: boolean, critDamage?: number): {

@@ -1,6 +1,6 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
-interface IReward {
+export interface IReward {
   type: 'material' | 'skill' | 'pill' | 'item';
   itemId?: string;
   name: string;

@@ -41,21 +41,22 @@ router.get('/logs', sectController.logs.bind(sectController));
 router.post('/impeach', sectController.impeach.bind(sectController));
 router.post('/impeach/vote', sectController.voteImpeach.bind(sectController));
 
-// 妖兽
-router.get('/beast', sectController.beast.bind(sectController));
-router.post('/beast/challenge', sectController.challengeBeast.bind(sectController));
-router.get('/beast/rankings', sectController.beastRankings.bind(sectController));
-
-// 宗门战
-router.post('/war/signup', sectController.warSignup.bind(sectController));
-router.get('/war/status', sectController.warStatus.bind(sectController));
-
-// 藏经阁
-router.post('/exchange-skill', sectController.exchangeSkill.bind(sectController));
-router.post('/meditate', sectController.meditate.bind(sectController));
-router.post('/sutra-draw', sectController.sutraDraw.bind(sectController));
+// 商店
+router.get('/shop', sectController.shopList.bind(sectController));
+router.post('/shop/buy', sectController.buyShopItem.bind(sectController));
 
 // 排行榜
 router.get('/leaderboard', sectController.leaderboard.bind(sectController));
+
+// ═══ 宗门工坊 ═══
+router.get('/workshop/info', sectController.workshopInfo.bind(sectController));
+router.post('/workshop/set-price', sectController.workshopSetPrice.bind(sectController));
+router.post('/workshop/upgrade', sectController.workshopUpgrade.bind(sectController));
+router.post('/workshop/decompose', sectController.workshopDecompose.bind(sectController));
+router.post('/workshop/synthesize', sectController.workshopSynthesize.bind(sectController));
+router.post('/workshop/batch-synthesize', sectController.workshopBatchSynthesize.bind(sectController));
+router.post('/workshop/enhance', sectController.workshopEnhance.bind(sectController));
+router.get('/workshop/enchant-materials', sectController.workshopEnchantMaterials.bind(sectController));
+router.post('/workshop/enchant', sectController.workshopEnchant.bind(sectController));
 
 export default router;

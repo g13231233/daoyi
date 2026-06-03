@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.sectController = void 0;
 const SectService_1 = require("../services/SectService");
+const SectWorkshopService_1 = require("../services/SectWorkshopService");
 const middleware_1 = require("../middleware");
 const character_1 = require("../utils/character");
 class SectController {
@@ -308,68 +309,28 @@ class SectController {
             next(error);
         }
     }
-    // ─── 妖兽 ─────────────────────────────────────────
-    async beast(req, res, next) {
+    // ─── 宗门商店 ─────────────────────────────────────
+    async shopList(req, res, next) {
         try {
             const char = await this.getChar(req.user.userId);
             const { sectId } = req.query;
             if (!sectId)
                 throw new middleware_1.AppError(1005, '缺少宗门ID');
-            const result = await SectService_1.sectService.getOrGenerateBeast(char._id, sectId);
+            const result = await SectService_1.sectService.getShopList(char._id, sectId);
             res.json({ code: 0, message: 'ok', data: result });
         }
         catch (error) {
             next(error);
         }
     }
-    async challengeBeast(req, res, next) {
+    async buyShopItem(req, res, next) {
         try {
             const char = await this.getChar(req.user.userId);
-            const { sectId } = req.body;
-            if (!sectId)
-                throw new middleware_1.AppError(1005, '缺少宗门ID');
-            const result = await SectService_1.sectService.challengeBeast(char._id, sectId, char.totalPower || 0);
-            res.json({ code: 0, message: '挑战完成', data: result });
-        }
-        catch (error) {
-            next(error);
-        }
-    }
-    async beastRankings(req, res, next) {
-        try {
-            const char = await this.getChar(req.user.userId);
-            const { sectId } = req.query;
-            if (!sectId)
-                throw new middleware_1.AppError(1005, '缺少宗门ID');
-            const result = await SectService_1.sectService.getBeastRankings(char._id, sectId);
-            res.json({ code: 0, message: 'ok', data: result });
-        }
-        catch (error) {
-            next(error);
-        }
-    }
-    // ─── 宗门战 ───────────────────────────────────────
-    async warSignup(req, res, next) {
-        try {
-            const char = await this.getChar(req.user.userId);
-            const { sectId } = req.body;
-            if (!sectId)
-                throw new middleware_1.AppError(1005, '缺少宗门ID');
-            const result = await SectService_1.sectService.signupWar(char._id, sectId, char.name);
-            res.json({ code: 0, message: '报名成功', data: result });
-        }
-        catch (error) {
-            next(error);
-        }
-    }
-    async warStatus(req, res, next) {
-        try {
-            const char = await this.getChar(req.user.userId);
-            const { sectId } = req.query;
-            if (!sectId)
-                throw new middleware_1.AppError(1005, '缺少宗门ID');
-            const result = await SectService_1.sectService.getWarStatus(char._id, sectId);
-            res.json({ code: 0, message: 'ok', data: result });
+            const { sectId, itemId } = req.body;
+            if (!sectId || itemId === undefined)
+                throw new middleware_1.AppError(1005, '缺少参数');
+            const result = await SectService_1.sectService.buyShopItem(char._id, sectId, itemId, char.name);
+            res.json({ code: 0, message: '购买成功', data: result });
         }
         catch (error) {
             next(error);
@@ -385,52 +346,138 @@ class SectController {
             next(error);
         }
     }
-    // ─── 藏经阁 ───────────────────────────────────────
-    async exchangeSkill(req, res, next) {
-        try {
-            const char = await this.getChar(req.user.userId);
-            const { sectId, cost } = req.body;
-            if (!sectId || !cost)
-                throw new middleware_1.AppError(1005, '缺少参数');
-            const result = await SectService_1.sectService.exchangeSkill(char._id, sectId, cost);
-            res.json({ code: 0, message: '兑换成功', data: result });
-        }
-        catch (error) {
-            next(error);
-        }
-    }
-    async meditate(req, res, next) {
-        try {
-            const char = await this.getChar(req.user.userId);
-            const { sectId } = req.body;
-            if (!sectId)
-                throw new middleware_1.AppError(1005, '缺少宗门ID');
-            const result = await SectService_1.sectService.meditate(char._id, sectId);
-            res.json({ code: 0, message: '参悟成功', data: result });
-        }
-        catch (error) {
-            next(error);
-        }
-    }
-    async sutraDraw(req, res, next) {
-        try {
-            const char = await this.getChar(req.user.userId);
-            const { sectId } = req.body;
-            if (!sectId)
-                throw new middleware_1.AppError(1005, '缺少宗门ID');
-            const result = await SectService_1.sectService.sutraDraw(char._id, sectId);
-            res.json({ code: 0, message: '抽取成功', data: result });
-        }
-        catch (error) {
-            next(error);
-        }
-    }
     // ─── 我的宗门信息 ─────────────────────────────────
     async mySect(req, res, next) {
         try {
             const char = await this.getChar(req.user.userId);
             const result = await SectService_1.sectService.getMySect(char._id);
             res.json({ code: 0, message: 'ok', data: result });
+        }
+        catch (error) {
+            next(error);
+        }
+    }
+    // ═════════════════════════════════════════════════════
+    // 宗门工坊
+    // ═════════════════════════════════════════════════════
+    /** 工坊信息 */
+    async workshopInfo(req, res, next) {
+        try {
+            const char = await this.getChar(req.user.userId);
+            const { sectId } = req.query;
+            if (!sectId)
+                throw new middleware_1.AppError(1005, '缺少宗门ID');
+            const result = await SectWorkshopService_1.sectWorkshopService.getWorkshopInfo(sectId, char._id);
+            res.json({ code: 0, message: 'ok', data: result });
+        }
+        catch (error) {
+            next(error);
+        }
+    }
+    /** 设置工坊价格（仅宗主） */
+    async workshopSetPrice(req, res, next) {
+        try {
+            const char = await this.getChar(req.user.userId);
+            const { sectId, facility, price } = req.body;
+            if (!sectId || !facility || price === undefined)
+                throw new middleware_1.AppError(1005, '缺少参数');
+            const result = await SectWorkshopService_1.sectWorkshopService.setPrice(sectId, char._id, facility, price);
+            res.json({ code: 0, message: '设置成功', data: result });
+        }
+        catch (error) {
+            next(error);
+        }
+    }
+    /** 升级工坊设施（仅宗主） */
+    async workshopUpgrade(req, res, next) {
+        try {
+            const char = await this.getChar(req.user.userId);
+            const { sectId, facility } = req.body;
+            if (!sectId || !facility)
+                throw new middleware_1.AppError(1005, '缺少参数');
+            const result = await SectWorkshopService_1.sectWorkshopService.upgradeFacility(sectId, char._id, facility, char.name);
+            res.json({ code: 0, message: '升级成功', data: result });
+        }
+        catch (error) {
+            next(error);
+        }
+    }
+    /** 化灵台 - 分解装备 */
+    async workshopDecompose(req, res, next) {
+        try {
+            const char = await this.getChar(req.user.userId);
+            const { sectId, equipmentIds } = req.body;
+            if (!sectId || !equipmentIds)
+                throw new middleware_1.AppError(1005, '缺少参数');
+            const result = await SectWorkshopService_1.sectWorkshopService.decompose(sectId, char._id, equipmentIds);
+            res.json({ code: 0, message: '分解完成', data: result });
+        }
+        catch (error) {
+            next(error);
+        }
+    }
+    /** 凝宝坛 - 合成功法（单次） */
+    async workshopSynthesize(req, res, next) {
+        try {
+            const char = await this.getChar(req.user.userId);
+            const { sectId, skillIds } = req.body;
+            if (!sectId || !skillIds)
+                throw new middleware_1.AppError(1005, '缺少参数');
+            const result = await SectWorkshopService_1.sectWorkshopService.synthesize(sectId, char._id, skillIds);
+            res.json({ code: 0, message: result.success ? '合成成功' : '合成失败', data: result });
+        }
+        catch (error) {
+            next(error);
+        }
+    }
+    /** 凝宝坛 - 一键合成（勾选功法批量合成） */
+    async workshopBatchSynthesize(req, res, next) {
+        try {
+            const char = await this.getChar(req.user.userId);
+            const { sectId, skillIds } = req.body;
+            if (!sectId || !skillIds)
+                throw new middleware_1.AppError(1005, '缺少参数');
+            const result = await SectWorkshopService_1.sectWorkshopService.batchSynthesize(sectId, char._id, skillIds);
+            res.json({ code: 0, message: '一键合成完成', data: result });
+        }
+        catch (error) {
+            next(error);
+        }
+    }
+    /** 淬灵鼎 - 强化装备 */
+    async workshopEnhance(req, res, next) {
+        try {
+            const char = await this.getChar(req.user.userId);
+            const { sectId, equipmentId } = req.body;
+            if (!sectId || !equipmentId)
+                throw new middleware_1.AppError(1005, '缺少参数');
+            const result = await SectWorkshopService_1.sectWorkshopService.enhance(sectId, char._id, equipmentId);
+            res.json({ code: 0, message: result.success ? '强化成功' : '强化失败', data: result });
+        }
+        catch (error) {
+            next(error);
+        }
+    }
+    /** 绘符案 - 获取附魔材料列表 */
+    async workshopEnchantMaterials(req, res, next) {
+        try {
+            const char = await this.getChar(req.user.userId);
+            const result = await SectWorkshopService_1.sectWorkshopService.getEnchantMaterials(char._id);
+            res.json({ code: 0, message: 'ok', data: result });
+        }
+        catch (error) {
+            next(error);
+        }
+    }
+    /** 绘符案 - 附魔装备 */
+    async workshopEnchant(req, res, next) {
+        try {
+            const char = await this.getChar(req.user.userId);
+            const { sectId, equipmentId, materialName } = req.body;
+            if (!sectId || !equipmentId || !materialName)
+                throw new middleware_1.AppError(1005, '缺少参数');
+            const result = await SectWorkshopService_1.sectWorkshopService.enchant(sectId, char._id, equipmentId, materialName);
+            res.json({ code: 0, message: '附魔成功', data: result });
         }
         catch (error) {
             next(error);

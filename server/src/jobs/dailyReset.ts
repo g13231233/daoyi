@@ -1,9 +1,11 @@
 import cron from 'node-cron';
 import { Character, DailyRecord } from '../models';
+import { titleService } from '../services/TitleService';
 
 /**
  * Daily reset job - runs at 6:00 AM every day
  * Resets: stamina, daily limits, free draws
+ * Also checks: sect level ranking titles
  */
 export function initDailyReset() {
   cron.schedule('0 6 * * *', async () => {
@@ -28,6 +30,10 @@ export function initDailyReset() {
       await DailyRecord.deleteMany({
         createdAt: { $lt: sevenDaysAgo },
       });
+
+      // Check sect level ranking titles (top 3)
+      const titleResult = await titleService.checkSectLevelTitles();
+      console.log('[Cron] Sect level titles checked:', titleResult);
 
       console.log('[Cron] Daily reset completed');
     } catch (error) {

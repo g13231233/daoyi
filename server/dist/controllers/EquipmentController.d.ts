@@ -5,6 +5,7 @@ export declare class EquipmentController {
     unequip(req: Request, res: Response, next: NextFunction): Promise<void>;
     decompose(req: Request, res: Response, next: NextFunction): Promise<void>;
     decomposeAll(req: Request, res: Response, next: NextFunction): Promise<void>;
+    toggleLock(req: Request, res: Response, next: NextFunction): Promise<void>;
 }
 export declare const equipmentController: EquipmentController;
 //# sourceMappingURL=EquipmentController.d.ts.map

@@ -6,7 +6,7 @@ import {
   getMySect, getSectInfo, getPendingApps,
   approveJoin, appointRole, kickMember,
   transferLeader, dismissSect, upgradeSect,
-  upgradeFacility, updateDeclaration, toggleJoinMode,
+  updateDeclaration, toggleJoinMode,
 } from '../services/gameApi'
 import { formatNumber } from '../utils/format'
 
@@ -48,7 +48,7 @@ async function loadData() {
     await loadPendingApps()
     declarationText.value = sectDetail.value?.declaration || ''
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '加载失败', 'error')
+    ui.showToast(e?.message || '加载失败', 'error')
   } finally {
     loading.value = false
   }
@@ -84,7 +84,7 @@ async function handleApprove(characterId: string) {
     await loadPendingApps()
     await loadSectDetail()
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '操作失败', 'error')
+    ui.showToast(e?.message || '操作失败', 'error')
   }
 }
 
@@ -95,7 +95,7 @@ async function handleAppoint(characterId: string, role: string) {
     ui.showToast('任命成功', 'success')
     await loadSectDetail()
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '操作失败', 'error')
+    ui.showToast(e?.message || '操作失败', 'error')
   }
 }
 
@@ -107,7 +107,7 @@ async function handleKick(characterId: string) {
     ui.showToast('已踢出', 'info')
     await loadSectDetail()
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '操作失败', 'error')
+    ui.showToast(e?.message || '操作失败', 'error')
   }
 }
 
@@ -120,7 +120,7 @@ async function handleTransfer() {
     showTransferModal.value = false
     await loadData()
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '转让失败', 'error')
+    ui.showToast(e?.message || '转让失败', 'error')
   }
 }
 
@@ -131,7 +131,7 @@ async function handleDismiss() {
     ui.showToast('宗门已解散', 'info')
     router.push('/sect')
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '解散失败', 'error')
+    ui.showToast(e?.message || '解散失败', 'error')
   }
 }
 
@@ -142,19 +142,7 @@ async function handleUpgradeSect() {
     ui.showToast(`升级成功 · Lv.${res.data?.level}`, 'success')
     await loadSectDetail()
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '升级失败', 'error')
-  }
-}
-
-// ─── 设施升级 ─────────────────────────────────────
-async function handleUpgradeFacility(facility: string) {
-  try {
-    const names: Record<string, string> = { spiritualVein: '灵脉', guardianArray: '护山大阵', scripturePavilion: '藏经阁' }
-    await upgradeFacility(sect.value._id, facility)
-    ui.showToast(`${names[facility] || facility}升级成功`, 'success')
-    await loadSectDetail()
-  } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '升级失败', 'error')
+    ui.showToast(e?.message || '升级失败', 'error')
   }
 }
 
@@ -164,7 +152,7 @@ async function handleSaveDeclaration() {
     await updateDeclaration(sect.value._id, declarationText.value)
     ui.showToast('宣言已更新', 'success')
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '保存失败', 'error')
+    ui.showToast(e?.message || '保存失败', 'error')
   }
 }
 
@@ -175,7 +163,7 @@ async function handleToggleJoinMode() {
     ui.showToast(`已切换为${res.data?.joinMode === 'direct' ? '直接加入' : '需审批'}`, 'success')
     await loadSectDetail()
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '切换失败', 'error')
+    ui.showToast(e?.message || '切换失败', 'error')
   }
 }
 </script>
@@ -281,8 +269,8 @@ async function handleToggleJoinMode() {
             <div class="text-xs text-depth-400">
               当前等级：<span class="text-gold-400 font-bold">Lv.{{ sectDetail?.level || 1 }}</span>
               <span v-if="sectDetail && sectDetail.level < 10" class="ml-2">
-                所需：经验 {{ sectDetail?.exp || 0 }}/{{ [1000,3000,8000,20000,50000,120000,300000,600000,1000000][sectDetail?.level - 1] || 'MAX' }}
-                · 灵石 {{ sectDetail?.spiritStones || 0 }}/{{ [5000,15000,40000,100000,250000,500000,1000000,2000000,5000000][sectDetail?.level - 1] || 'MAX' }}
+                所需：经验 {{ sectDetail?.exp || 0 }}/{{ [500,1500,3000,6000,12000,25000,50000,80000,120000][sectDetail?.level - 1] || 'MAX' }}
+                · 灵石 {{ sectDetail?.spiritStones || 0 }}/{{ [3000,8000,20000,50000,100000,200000,400000,800000,1500000][sectDetail?.level - 1] || 'MAX' }}
               </span>
             </div>
             <button v-if="sectDetail && sectDetail.level < 10"
@@ -290,54 +278,6 @@ async function handleToggleJoinMode() {
               升级
             </button>
             <span v-else class="text-xs text-jade-400">已达最大等级</span>
-          </div>
-        </div>
-
-        <div class="card p-4">
-          <h3 class="text-sm font-ink text-gold-400 mb-3 tracking-wider">设施升级</h3>
-          <div class="space-y-3">
-            <!-- 灵脉 -->
-            <div class="flex items-center justify-between py-2 px-3 rounded bg-depth-800/30 text-xs">
-              <div>
-                <span class="text-jade-400 font-medium">灵脉</span>
-                <span class="text-depth-400 ml-2">Lv.{{ sectDetail?.facilities?.spiritualVein || 1 }}</span>
-                <span class="text-depth-500 ml-2">修炼速率 +{{ ((sectDetail?.facilities?.spiritualVein || 1) * 10) }}%</span>
-              </div>
-              <button v-if="(sectDetail?.facilities?.spiritualVein || 1) < 10 && (sectDetail?.facilities?.spiritualVein || 1) < (sectDetail?.level || 1)"
-                      class="btn-secondary text-[10px] px-3 py-1"
-                      @click="handleUpgradeFacility('spiritualVein')">
-                升级 ({{ ((sectDetail?.facilities?.spiritualVein || 1) * 5000 + 5000) }}灵石)
-              </button>
-              <span v-else class="text-depth-500 text-[10px]">已达上限</span>
-            </div>
-            <!-- 藏经阁 -->
-            <div class="flex items-center justify-between py-2 px-3 rounded bg-depth-800/30 text-xs">
-              <div>
-                <span class="text-gold-400 font-medium">藏经阁</span>
-                <span class="text-depth-400 ml-2">Lv.{{ sectDetail?.facilities?.scripturePavilion || 1 }}</span>
-                <span class="text-depth-500 ml-2">功法品质提升</span>
-              </div>
-              <button v-if="(sectDetail?.facilities?.scripturePavilion || 1) < 10 && (sectDetail?.facilities?.scripturePavilion || 1) < (sectDetail?.level || 1)"
-                      class="btn-secondary text-[10px] px-3 py-1"
-                      @click="handleUpgradeFacility('scripturePavilion')">
-                升级 ({{ ((sectDetail?.facilities?.scripturePavilion || 1) * 5000 + 5000) }}灵石)
-              </button>
-              <span v-else class="text-depth-500 text-[10px]">已达上限</span>
-            </div>
-            <!-- 护山大阵 -->
-            <div class="flex items-center justify-between py-2 px-3 rounded bg-depth-800/30 text-xs">
-              <div>
-                <span class="text-gold-400 font-medium">护山大阵</span>
-                <span class="text-depth-400 ml-2">Lv.{{ sectDetail?.facilities?.guardianArray || 1 }}</span>
-                <span class="text-depth-500 ml-2">全属性 +{{ ((sectDetail?.facilities?.guardianArray || 1) * 2) }}%</span>
-              </div>
-              <button v-if="(sectDetail?.facilities?.guardianArray || 1) < 10 && (sectDetail?.facilities?.guardianArray || 1) < (sectDetail?.level || 1)"
-                      class="btn-secondary text-[10px] px-3 py-1"
-                      @click="handleUpgradeFacility('guardianArray')">
-                升级 ({{ ((sectDetail?.facilities?.guardianArray || 1) * 5000 + 5000) }}灵石)
-              </button>
-              <span v-else class="text-depth-500 text-[10px]">已达上限</span>
-            </div>
           </div>
         </div>
       </div>
@@ -383,7 +323,7 @@ async function handleToggleJoinMode() {
       <Teleport to="body">
         <div v-if="showTransferModal"
              class="fixed inset-0 z-50 flex items-center justify-center p-4"
-             style="background: rgba(5,5,8,0.85)">
+             style="background: var(--bg-modal-overlay)">
           <div class="card card-gold w-full max-w-sm mx-auto p-6 animate-fade-in">
             <h2 class="text-lg font-ink font-bold text-gold-400 mb-1 text-center tracking-wider">转让宗主</h2>
             <div class="divider-gold mb-5"></div>
@@ -400,7 +340,7 @@ async function handleToggleJoinMode() {
       <Teleport to="body">
         <div v-if="showDismissConfirm"
              class="fixed inset-0 z-50 flex items-center justify-center p-4"
-             style="background: rgba(5,5,8,0.85)">
+             style="background: var(--bg-modal-overlay)">
           <div class="card w-full max-w-sm mx-auto p-6 animate-fade-in border-crimson-400/30">
             <h2 class="text-lg font-ink font-bold text-crimson-400 mb-1 text-center tracking-wider">解散宗门</h2>
             <div class="h-px bg-crimson-400/20 my-4"></div>

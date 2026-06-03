@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useCharacterStore } from '../stores/character'
 import { useUiStore } from '../stores/ui'
-import { getBag, expandBag, equipItem, unequipItem, decomposeItems, useItem, enhanceEquipment, decomposePill, getSetBonuses, decomposeAllByQuality, getSkills, equipSkill, unequipSkill, decomposeSkills } from '../services/gameApi'
-import { QUALITY_HEX, qualityTextStyle, affixTextStyle, SLOT_PIECE_NAMES, EQUIPMENT_SLOTS, QUALITIES, PILL_QUALITIES, ITEM_QUALITIES, MATERIAL_QUALITIES } from '../utils/constants'
+import { getBag, expandBag, equipItem, unequipItem, useItem, getSetBonuses, getSkills, equipSkill, unequipSkill, getEquipment, toggleEquipmentLock, toggleSkillLock } from '../services/gameApi'
+import { QUALITY_HEX, qualityTextStyle, affixTextStyle, getEquipImage, SLOT_PIECE_NAMES, EQUIPMENT_SLOTS, QUALITIES, PILL_QUALITIES, ITEM_QUALITIES, MATERIAL_QUALITIES, computeEquipPower, qBorder, getTierFromSet, tierBadgeStyle } from '../utils/constants'
+import { formatNumber } from '../utils/format'
 
 const characterStore = useCharacterStore()
 const char = computed(() => characterStore.character)
@@ -21,6 +22,24 @@ const loading = ref(false)
 const tabs = ['全部', '装备', '功法', '丹药', '材料', '道具']
 const selectedItem = ref<any>(null)
 
+const allEquipment = ref<any[]>([])
+
+// Equipped equipment map for power comparison
+const equippedMap = computed(() => {
+  const map: Record<number, any> = {}
+  for (const eq of allEquipment.value) {
+    if (eq.isEquipped) map[eq.equipSlot] = eq
+  }
+  return map
+})
+
+function getEquipPowerDiff(item: any): number | null {
+  if (item.isEquipped) return null
+  const equipped = equippedMap.value[item.equipSlot]
+  if (!equipped) return null
+  return computeEquipPower(item) - computeEquipPower(equipped)
+}
+
 const equipmentList = computed(() => {
   const list = bagData.value?.equipment || []
   return [...list].sort((a: any, b: any) => {
@@ -35,15 +54,28 @@ const pillInventory = computed(() => {
     .filter(([name]) => !MATERIAL_NAMES.includes(name) && !ITEM_NAMES.includes(name))
     .map(([name, qty]) => ({ name, qty: qty as number }))
 })
-const totalItems = computed(() => bagData.value?.usedCount ?? ((bagData.value?.equipment?.length || 0) + (bagData.value?.skills?.length || 0)))
+const totalItems = computed(() => bagData.value?.usedCount ?? (
+  (bagData.value?.equipment?.length || 0)
+  + (bagData.value?.skills?.length || 0)
+  + Object.keys(bagData.value?.pillInventory || {}).length
+  + Object.keys(bagData.value?.materialInventory || {}).length
+))
 
-const MATERIAL_NAMES = ['灵铁']
-const ITEM_NAMES = ['功法残卷', '天机密令', '仙界令牌', '挑战书']
+const MATERIAL_NAMES = Object.keys(MATERIAL_QUALITIES)
+const ITEM_NAMES = ['功法残卷', '天机密令', '仙界令牌', '挑战书', '灵泉', '异火']
 
 const pillMaterials = computed(() => {
   const mats: Record<string, number> = {}
   if (char.value?.carbon > 0) {
     mats['灵铁'] = char.value.carbon
+  }
+  // 收获的草药（materialInventory）
+  if (bagData.value?.materialInventory) {
+    for (const [name, qty] of Object.entries(bagData.value.materialInventory)) {
+      if ((qty as number) > 0 && !ITEM_NAMES.includes(name)) {
+        mats[name] = (mats[name] || 0) + (qty as number)
+      }
+    }
   }
   return mats
 })
@@ -53,31 +85,54 @@ const itemItems = computed(() => {
   const matInv = bagData.value?.materialInventory || {}
   const items: Record<string, number> = {}
   for (const [name, qty] of Object.entries(inv)) {
-    if (ITEM_NAMES.includes(name) && (qty as number) > 0) {
+    if (ITEM_NAMES.includes(name) && name !== '仙界令牌' && (qty as number) > 0) {
       items[name] = qty as number
     }
   }
   for (const [name, qty] of Object.entries(matInv)) {
-    if (ITEM_NAMES.includes(name) && (qty as number) > 0) {
+    if (ITEM_NAMES.includes(name) && name !== '仙界令牌' && (qty as number) > 0) {
       items[name] = (items[name] || 0) + (qty as number)
     }
   }
-  // 仙界令牌 uses dedicated heavenTokens field, not pillInventory
-  if (char.value?.heavenTokens > 0) {
-    items['仙界令牌'] = char.value.heavenTokens
+  // 仙界令牌 uses dedicated heavenTokens field exclusively
+  const tokenCount = char.value?.heavenTokens || bagData.value?.heavenTokens || 0
+  if (tokenCount > 0) {
+    items['仙界令牌'] = tokenCount
   }
   return items
 })
 
+/** 过滤掉附魔词条，避免旧数据中的 enchant_ 混入随机词条显示 */
+const normalAffixes = computed(() => {
+  return (selectedItem.value?.affixes || []).filter((a: any) => a.type && !a.type.startsWith('enchant_'))
+})
+
 const MATERIAL_DESCRIPTIONS: Record<string, string> = {
   '灵铁': '用于装备强化，通过分解装备获得',
+  '凝露草': '灵田种植获得的草药，可用于炼丹',
+  '青铜叶': '灵田种植获得的草药，可用于炼丹',
+  '血玉参': '灵田种植获得的草药，可用于炼丹',
+  '青灵藤': '灵田种植获得的草药，可用于炼丹',
+  '紫纹花': '灵田种植获得的草药，可用于炼丹',
+  '冰晶草': '灵田种植获得的草药，可用于炼丹',
+  '千年灵芝': '灵田种植获得的草药，可用于炼丹',
+  '龙须藤': '灵田种植获得的草药，可用于炼丹',
+  '金纹果': '灵田种植获得的草药，可用于炼丹',
+  '天元花': '灵田种植获得的草药，可用于炼丹',
+  '龙血芝': '灵田种植获得的草药，可用于炼丹',
+  '九阳草': '灵田种植获得的草药，可用于炼丹',
+  '七彩莲': '灵田种植获得的草药，可用于炼丹',
+  '仙灵果': '灵田种植获得的草药，可用于炼丹',
 }
 
 const ITEM_DESCRIPTIONS: Record<string, string> = {
-  '功法残卷': '用于在宝库中付费抽取功法，通过分解功法或击败妖兽获得',
+  '功法残卷': '用于在宝库中付费抽取功法，通过击败妖兽获得',
   '天机密令': '用于炼制丹药',
   '仙界令牌': '挑战圣墟团本所需',
+  // '天界令牌': '圣墟中掉落的终极令牌，可在未来兑换稀有物品',
   '挑战书': '用于在斩仙台挑战其他修士，挑战失败不消耗',
+  '灵泉': '浇灌灵田可缩减草药生长时间10分钟（在灵田界面使用）',
+  '异火': '释放后可缩减丹药炼制时间5分钟（在炼丹界面使用）',
 }
 
 const MATERIAL_ICONS: Record<string, string> = {
@@ -88,6 +143,7 @@ const ITEM_ICONS: Record<string, string> = {
   '功法残卷': '📜',
   '天机密令': '◇',
   '仙界令牌': '◇',
+  // '天界令牌': '◆',
   '挑战书': '📜',
 }
 
@@ -110,7 +166,7 @@ function clearBagItem() {
 const PILL_DESCRIPTIONS: Record<string, string> = {
   '突破丹': '提高突破概率，每颗+5%成功率（在突破界面自动消耗）',
   '疏经丹': '增加20%修为获取速度，持续1小时（可叠加时长）',
-  '活血丹': '战斗中每秒恢复0.2%最大气血，持续1小时（可叠加时长）',
+  '活血丹': '战斗中每秒恢复1%最大气血，持续1小时（可叠加时长）',
   '攻法丹': '增加10%普攻伤害和技能伤害，持续1小时（可叠加时长）',
   '防法丹': '受到的所有伤害减少10%，持续1小时（可叠加时长）',
   '龙涎丹': '在血量掉到10%自动恢复30%最大气血，持续1小时（可叠加时长）',
@@ -120,23 +176,14 @@ const PILL_DESCRIPTIONS: Record<string, string> = {
   '金鼎丹': '战斗中获得护盾，护盾值为最大气血的20%，持续1小时（可叠加时长）',
   '辟邪丹': '开局损失30%当前气血，增加20%普攻伤害，持续1小时（可叠加时长）',
   '体力丹': '恢复10体力（每日限10颗）',
-}
-
-const SLOT_ICONS: Record<number, string> = {
-  0: '⚔️', 1: '🛡️', 2: '⛑️', 3: '👕', 4: '🧤', 5: '👖', 6: '👢',
+  '混元丹': '永久提升10%最大气血',
+  '涅槃丹': '战斗中被击败时以100%气血复活（每场限一次），持续1小时',
+  '鸿蒙丹': '战斗中获得25%全属性加成，持续1小时',
+  '忘尘丹': '重置悟道图，返还所有悟道点',
 }
 
 const setBonuses = ref<any[]>([])
 const skillsList = ref<any[]>([])
-const showDecomposeMenu = ref(false)
-const showDecomposeConfirm = ref(false)
-const decomposeTargetQuality = ref('')
-const decomposeTargetCount = ref(0)
-const decomposeTargetCarbon = ref(0)
-
-// Single decompose confirmation
-const showSingleDecomposeConfirm = ref(false)
-const pendingDecompose = ref<{ type: string; name: string; id: string } | null>(null)
 
 const emit = defineEmits<{
   dataChange: []
@@ -163,8 +210,12 @@ function handleKeydown(e: KeyboardEvent) {
 async function loadBag() {
   loading.value = true
   try {
-    const r: any = await getBag()
-    bagData.value = r.data
+    const [bagRes, equipRes] = await Promise.all([
+      getBag(),
+      getEquipment().catch(() => ({ data: [] }))
+    ])
+    bagData.value = bagRes.data
+    allEquipment.value = equipRes.data || []
     await loadSetBonuses()
     await loadSkills()
   } catch (e) { console.error(e) }
@@ -206,43 +257,34 @@ function getSetForItem(item: any): { tiers: Array<{ tier: number; desc: string; 
 }
 
 function formatAffixName(type: string): string {
+  if (!type) return ''
+  // 兼容旧数据中的 enchant_ 前缀附魔词条
+  const raw = type.replace(/^enchant_/, '')
   const map: Record<string, string> = {
     'attack': '普攻伤害', 'skill': '技能伤害', 'defense': '防御',
     'hp': '气血上限', 'dodge': '闪避',
     'critRate': '暴击率', 'critDmg': '暴击伤害',
     'crit_rate': '暴击率', 'crit_dmg': '暴击伤害',
+    'lifeSteal': '生命偷取', 'controlImmune': '免疫控制',
+    'block': '格挡', 'thorns': '反震', 'penetrate': '穿透', 'healAmplify': '治疗加深',
     '气血': '气血上限', '防御力': '防御', '攻速': '攻击速度',
   }
-  return map[type] || type
+  return map[raw] || type
 }
 
-function enhanceMultiplier(level: number): number {
-  return 1 + level * 0.10
-}
-
-function enhancedBaseAttr(item: any, attr: string): number {
-  const base = item.baseAttr?.[attr] || 0
-  if (base <= 0) return 0
-  const level = item.enhanceLevel || 0
-  return Math.floor(base * enhanceMultiplier(level))
-}
-
-function formatBaseAttrValue(key: string, value: number): string {
-  if (key === 'dodge') return Math.round(value * 100) + '%'
-  return String(value)
-}
 
 async function hEquip(id: string) {
   try {
     await equipItem(id)
     ui.showToast('装备成功', 'success')
     await Promise.all([loadBag(), characterStore.fetchCharacter()])
+    await nextTick()
     if (selectedItem.value && selectedItem.value._id === id) {
       selectedItem.value.isEquipped = true
     }
     emit('dataChange')
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '装备失败', 'error')
+    ui.showToast(e?.message || '装备失败', 'error')
   }
 }
 async function hUnequip(id: string) {
@@ -250,28 +292,22 @@ async function hUnequip(id: string) {
     await unequipItem(id)
     ui.showToast('卸下成功', 'success')
     await Promise.all([loadBag(), characterStore.fetchCharacter()])
+    await nextTick()
     if (selectedItem.value && selectedItem.value._id === id) {
       selectedItem.value.isEquipped = false
     }
     emit('dataChange')
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '卸下失败', 'error')
+    ui.showToast(e?.message || '卸下失败', 'error')
   }
-}
-async function hDecompose(id: string) {
-  const item = selectedItem.value
-  if (!item) return
-  pendingDecompose.value = { type: 'equipment', name: item.itemName || item.slotName || item.setName?.replace('套装', '') || '装备', id }
-  showSingleDecomposeConfirm.value = true
 }
 async function hExpand() {
   try {
     const r: any = await expandBag()
     ui.showToast(`扩容至 ${r.data.newCapacity} 格`, 'success')
-    characterStore.fetchCharacter()
-    loadBag()
+    await Promise.all([characterStore.fetchCharacter(), loadBag()])
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '扩容失败', 'error')
+    ui.showToast(e?.message || '扩容失败', 'error')
   }
 }
 
@@ -280,45 +316,15 @@ async function hUsePill(pillName: string) {
     const r: any = await useItem('pill', pillName, 1)
     if (r.code === 0) {
       ui.showToast(`使用 ${pillName} 成功`, 'success')
-      characterStore.fetchCharacter()
-      loadBag()
+      await Promise.all([characterStore.fetchCharacter(), loadBag()])
       clearSelection()
       emit('dataChange')
     } else {
       ui.showToast(r.message || '使用失败', 'error')
     }
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '使用失败', 'error')
+    ui.showToast(e?.message || '使用失败', 'error')
   }
-}
-
-function enhanceCost(level: number): number {
-  return level * 5 + 5
-}
-
-async function hEnhance(equipmentId: string) {
-  try {
-    const r: any = await enhanceEquipment(equipmentId)
-    if (r.code === 0) {
-      ui.showToast(r.message || '强化成功', 'success')
-      // Update enhanceLevel on selected item immediately so the detail dialog shows enhanced values
-      if (selectedItem.value && selectedItem.value._id === equipmentId) {
-        selectedItem.value.enhanceLevel = r.data?.enhanceLevel || selectedItem.value.enhanceLevel + 1
-      }
-      characterStore.fetchCharacter()
-      loadBag()
-      emit('dataChange')
-    } else {
-      ui.showToast(r.message || '强化失败', 'error')
-    }
-  } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '强化失败', 'error')
-  }
-}
-
-async function hDecomposePill(pillName: string) {
-  pendingDecompose.value = { type: 'pill', name: pillName, id: pillName }
-  showSingleDecomposeConfirm.value = true
 }
 
 function isSkillEquipped(skillId: string): boolean {
@@ -334,7 +340,7 @@ async function hEquipSkill(id: string) {
     await loadSkills()
     emit('dataChange')
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '装备失败', 'error')
+    ui.showToast(e?.message || '装备失败', 'error')
   }
 }
 async function hUnequipSkill(id: string) {
@@ -345,89 +351,30 @@ async function hUnequipSkill(id: string) {
     await loadSkills()
     emit('dataChange')
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '卸下失败', 'error')
+    ui.showToast(e?.message || '卸下失败', 'error')
   }
 }
-async function hDecomposeSkill(id: string) {
-  const item = selectedItem.value
-  pendingDecompose.value = { type: 'skill', name: item?.skillName || '功法', id }
-  showSingleDecomposeConfirm.value = true
-}
 
-async function confirmSingleDecompose() {
-  const pending = pendingDecompose.value
-  if (!pending) return
-  showSingleDecomposeConfirm.value = false
-  pendingDecompose.value = null
-
+// --- Lock Toggle ---
+async function handleToggleEquipLock(e: any, id: string) {
+  e.stopPropagation()
   try {
-    if (pending.type === 'equipment') {
-      const r: any = await decomposeItems([pending.id])
-      ui.showToast(`分解成功，获得 ${r.data?.obtainedCarbon || 0} 灵铁`, 'success')
-      clearSelection()
-      loadBag()
-    } else if (pending.type === 'pill') {
-      const r: any = await decomposePill(pending.id)
-      if (r.code === 0) {
-        ui.showToast(r.message || '分解成功', 'success')
-      } else {
-        ui.showToast(r.message || '分解失败', 'error')
-      }
-      loadBag()
-    } else if (pending.type === 'skill') {
-      const r: any = await decomposeSkills([pending.id])
-      const d = r.data || {}
-      const parts: string[] = []
-      if (d.obtainedScrolls > 0) parts.push(`获得 ${d.obtainedScrolls} 功法残卷`)
-      if (d.failed > 0) parts.push(`${d.failed} 本失败`)
-      ui.showToast(parts.length ? parts.join('，') : '分解成功', 'success')
-      clearSelection()
-      loadSkills()
-    }
-    characterStore.fetchCharacter()
-    emit('dataChange')
-  } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '分解失败', 'error')
-  }
+    await toggleEquipmentLock(id)
+    // 刷新背包数据中的锁定状态
+    const eq = bagData.value?.equipment?.find((x: any) => x._id === id)
+    if (eq) eq.locked = !eq.locked
+    if (selectedItem.value?._id === id) selectedItem.value.locked = !selectedItem.value.locked
+  } catch { /* ignore */ }
 }
 
-function cancelSingleDecompose() {
-  showSingleDecomposeConfirm.value = false
-  pendingDecompose.value = null
-}
-
-const CARBON_BY_QUALITY: Record<string, number> = {
-  '白色': 1, '绿色': 3, '蓝色': 8, '紫色': 20,
-  '金色': 50, '红色': 120, '彩色': 300,
-}
-
-function openDecomposeConfirm(quality: string) {
-  const items = equipmentList.value.filter((eq: any) => eq.quality === quality && !eq.isEquipped)
-  if (items.length === 0) {
-    ui.showToast(`没有可分解的${quality}装备`, 'info')
-    return
-  }
-  decomposeTargetQuality.value = quality
-  decomposeTargetCount.value = items.length
-  decomposeTargetCarbon.value = items.reduce((sum: number, eq: any) => sum + (CARBON_BY_QUALITY[eq.quality] || 0), 0)
-  showDecomposeConfirm.value = true
-}
-
-async function confirmDecomposeAll() {
+async function handleToggleSkillLock(e: any, id: string) {
+  e.stopPropagation()
   try {
-    const r: any = await decomposeAllByQuality(decomposeTargetQuality.value)
-    if (r.code === 0) {
-      ui.showToast(`分解成功，获得 ${r.data?.obtainedCarbon || 0} 灵铁`, 'success')
-      showDecomposeConfirm.value = false
-      await loadBag()
-      await characterStore.fetchCharacter()
-      emit('dataChange')
-    } else {
-      ui.showToast(r.message || '分解失败', 'error')
-    }
-  } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '分解失败', 'error')
-  }
+    await toggleSkillLock(id)
+    const sk = bagData.value?.skills?.find((x: any) => x._id === id)
+    if (sk) sk.locked = !sk.locked
+    if (selectedItem.value?._id === id) selectedItem.value.locked = !selectedItem.value.locked
+  } catch { /* ignore */ }
 }
 
 // --- Selection ---
@@ -532,23 +479,12 @@ const showEmptyAll = computed(() =>
         </span>
       </div>
       <div class="flex items-center gap-1.5">
-        <button v-if="!compact && (bagData?.capacity || 100) < 200" class="btn-secondary btn-sm" @click="hExpand">扩容</button>
-        <div v-if="activeTab === '装备'" class="relative">
-          <button class="btn-secondary btn-sm" @click="showDecomposeMenu = !showDecomposeMenu">
-            批量分解 ▾
-          </button>
-          <div v-if="showDecomposeMenu"
-               class="absolute right-0 top-full mt-1.5 z-40 bg-depth-800 border border-white/10 rounded-lg shadow-2xl py-1.5 min-w-[110px]"
-               @mouseleave="showDecomposeMenu = false">
-            <div class="px-3 py-1 text-[10px] text-depth-400 font-medium tracking-wider">按品质分解</div>
-            <button v-for="q in QUALITIES" :key="q"
-                    class="block w-full text-left px-3 py-1.5 text-xs text-depth-200 hover:bg-white/5 transition-colors"
-                    @click="showDecomposeMenu = false; openDecomposeConfirm(q)">
-              <span class="inline-block w-2 h-2 rounded-full mr-2" :style="{ background: QUALITY_HEX[q] || '#666' }"></span>
-              {{ q }}
-            </button>
-          </div>
-        </div>
+        <button v-if="!compact && (bagData?.capacity || 100) < 200" class="btn-secondary btn-sm" @click="hExpand">
+          扩容
+          <span class="text-[10px] text-depth-400 ml-1">
+            {{ formatNumber(bagData?.nextExpandCost ?? 0) }}灵石 + {{ bagData?.nextExpandCarbonCost ?? 0 }}灵铁
+          </span>
+        </button>
       </div>
     </div>
 
@@ -591,7 +527,10 @@ const showEmptyAll = computed(() =>
           <div v-for="item in filteredEquipment" :key="item._id"
                class="relative group">
             <div class="w-full rounded flex flex-col items-center justify-center transition-all duration-200 relative overflow-hidden">
-              <div class="w-full aspect-square rounded overflow-hidden border-2 border-solid flex items-center justify-center bg-white/[0.02] bg-cover bg-center relative cursor-pointer" @click="selectItem(item)" :style="{ borderColor: QUALITY_HEX[item.quality] + '88', backgroundImage: 'url(/img/daoyi.png)' }">
+              <div class="w-full aspect-square rounded overflow-hidden border-2 border-solid flex items-center justify-center bg-white/[0.02] bg-cover bg-center relative cursor-pointer" @click="selectItem(item)" :style="{ ...qBorder(item.quality), backgroundImage: 'url(' + getEquipImage(item.itemName || item.slotName || item.setName) + ')' }">
+                <span v-if="getTierFromSet(item.setName)"
+                      class="absolute top-0 left-0 text-[10px] font-bold px-1.5 py-[1px] rounded-br z-10 leading-none"
+                      :style="tierBadgeStyle(getTierFromSet(item.setName)!)">T{{ getTierFromSet(item.setName) }}</span>
                 <span v-if="item.enhanceLevel > 0"
                       class="absolute top-0 right-0 text-[9px] font-bold text-gold-400 bg-depth-800/90 px-1 rounded border border-gold-400/20 leading-tight z-10">+{{ item.enhanceLevel }}</span>
                 <span class="absolute bottom-0 left-0 right-0 text-center text-[11px] font-medium leading-snug truncate px-1 pb-0.5"
@@ -620,7 +559,7 @@ const showEmptyAll = computed(() =>
           <div v-for="pill in filteredPills" :key="pill.name"
                class="relative group">
             <div class="w-full rounded flex flex-col items-center justify-center transition-all duration-200 relative overflow-hidden">
-              <div class="w-full aspect-square rounded overflow-hidden border-2 border-solid flex items-center justify-center bg-white/[0.02] bg-cover bg-center relative cursor-pointer" @click="selectPill(pill)" :style="{ borderColor: QUALITY_HEX[PILL_QUALITIES[pill.name] || '白色'] + '88', backgroundImage: 'url(/img/daoyi.png)' }">
+              <div class="w-full aspect-square rounded overflow-hidden border-2 border-solid flex items-center justify-center bg-white/[0.02] bg-cover bg-center relative cursor-pointer" @click="selectPill(pill)" :style="{ ...qBorder(PILL_QUALITIES[pill.name] || '白色'), backgroundImage: 'url(/img/danyao.png)' }">
                 <span class="absolute top-0 right-0 text-[9px] font-bold text-depth-200 z-10">{{ pill.qty }}</span>
                 <span class="absolute bottom-0 left-0 right-0 text-center text-[11px] font-medium leading-snug truncate px-1 pb-0.5"
                       :style="qualityTextStyle(PILL_QUALITIES[pill.name] || '白色')">
@@ -644,7 +583,7 @@ const showEmptyAll = computed(() =>
             <div v-for="(qty, name) in filteredMaterials" :key="name"
                  class="relative group">
               <div class="w-full rounded flex flex-col items-center justify-center transition-all duration-200 relative overflow-hidden">
-                <div class="w-full aspect-square rounded overflow-hidden border-2 border-solid flex items-center justify-center bg-white/[0.02] bg-cover bg-center relative cursor-pointer" @click="selectMaterial(name)" :style="{ borderColor: QUALITY_HEX[MATERIAL_QUALITIES[name]] + '88', backgroundImage: 'url(/img/daoyi.png)' }">
+                <div class="w-full aspect-square rounded overflow-hidden border-2 border-solid flex items-center justify-center bg-white/[0.02] bg-cover bg-center relative cursor-pointer" @click="selectMaterial(name)" :style="{ ...qBorder(MATERIAL_QUALITIES[name]), backgroundImage: 'url(' + getEquipImage(name) + ')' }">
                   <span class="absolute top-0 right-0 text-[9px] font-bold text-depth-200 z-10">{{ qty }}</span>
                   <span class="absolute bottom-0 left-0 right-0 text-center text-[11px] font-medium leading-snug truncate px-1 pb-0.5" :style="qualityTextStyle(MATERIAL_QUALITIES[name])">{{ name }}</span>
                 </div>
@@ -653,10 +592,10 @@ const showEmptyAll = computed(() =>
           </div>
           <div v-if="selectedMaterial && filteredMaterials[selectedMaterial]"
                class="rounded-lg p-4 animate-fade-in"
-               style="background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.06)">
+               style="background: var(--bg-section); border: var(--border-section-strong)">
             <div class="flex items-center gap-3 mb-2">
               <div class="w-10 h-10 rounded overflow-hidden border-2 border-solid border-white/[0.10] flex items-center justify-center bg-white/[0.02] shrink-0 relative">
-                <img src="/img/daoyi.png" class="absolute inset-0 w-full h-full object-cover" alt="" />
+                <img :src="getEquipImage(selectedMaterial)" class="absolute inset-0 w-full h-full object-cover" alt="" />
               </div>
               <div class="flex items-center justify-between flex-1">
                 <span class="text-sm font-bold text-depth-100">{{ selectedMaterial }}</span>
@@ -681,7 +620,7 @@ const showEmptyAll = computed(() =>
             <div v-for="(qty, name) in filteredItems" :key="name"
                  class="relative group">
               <div class="w-full rounded flex flex-col items-center justify-center transition-all duration-200 relative overflow-hidden">
-                <div class="w-full aspect-square rounded overflow-hidden border-2 border-solid flex items-center justify-center bg-white/[0.02] bg-cover bg-center relative cursor-pointer" @click="selectBagItem(name)" :style="{ borderColor: QUALITY_HEX[ITEM_QUALITIES[name]] + '88', backgroundImage: 'url(/img/daoyi.png)' }">
+                <div class="w-full aspect-square rounded overflow-hidden border-2 border-solid flex items-center justify-center bg-white/[0.02] bg-cover bg-center relative cursor-pointer" @click="selectBagItem(name)" :style="{ ...qBorder(ITEM_QUALITIES[name]), backgroundImage: 'url(' + getEquipImage(name) + ')' }">
                   <span class="absolute top-0 right-0 text-[9px] font-bold text-depth-200 z-10">{{ qty }}</span>
                   <span class="absolute bottom-0 left-0 right-0 text-center text-[11px] font-medium leading-snug truncate px-1 pb-0.5" :style="qualityTextStyle(ITEM_QUALITIES[name])">{{ name }}</span>
                 </div>
@@ -690,10 +629,10 @@ const showEmptyAll = computed(() =>
           </div>
           <div v-if="selectedBagItem && filteredItems[selectedBagItem]"
                class="rounded-lg p-4 animate-fade-in"
-               style="background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.06)">
+               style="background: var(--bg-section); border: var(--border-section-strong)">
             <div class="flex items-center gap-3 mb-2">
               <div class="w-10 h-10 rounded overflow-hidden border-2 border-solid border-white/[0.10] flex items-center justify-center bg-white/[0.02] shrink-0 relative">
-                <img src="/img/daoyi.png" class="absolute inset-0 w-full h-full object-cover" alt="" />
+                <img :src="getEquipImage(selectedBagItem)" class="absolute inset-0 w-full h-full object-cover" alt="" />
               </div>
               <div class="flex items-center justify-between flex-1">
                 <span class="text-sm font-bold text-depth-100">{{ selectedBagItem }}</span>
@@ -717,7 +656,7 @@ const showEmptyAll = computed(() =>
           <div v-for="sk in filteredSkills" :key="sk._id"
                class="relative group">
             <div class="w-full rounded flex flex-col items-center justify-center transition-all duration-200 relative overflow-hidden">
-              <div class="w-full aspect-square rounded overflow-hidden border-2 border-solid flex items-center justify-center bg-white/[0.02] bg-cover bg-center relative cursor-pointer" @click="selectSkill(sk)" :style="{ borderColor: QUALITY_HEX[sk.rarity] + '88', backgroundImage: 'url(/img/daoyi.png)' }">
+              <div class="w-full aspect-square rounded overflow-hidden border-2 border-solid flex items-center justify-center bg-white/[0.02] bg-cover bg-center relative cursor-pointer" @click="selectSkill(sk)" :style="{ ...qBorder(sk.rarity), backgroundImage: 'url(/img/gongfa.png)' }">
                 <span v-if="sk.quantity > 1"
                       class="absolute top-0 right-0 text-[9px] font-bold text-depth-200 z-10">{{ sk.quantity }}</span>
                 <span class="absolute bottom-0 left-0 right-0 text-center text-[11px] font-medium leading-snug truncate px-1 pb-0.5"
@@ -754,7 +693,10 @@ const showEmptyAll = computed(() =>
 <div v-for="item in filteredEquipment" :key="item._id"
                class="relative group">
             <div class="w-full rounded flex flex-col items-center justify-center transition-all duration-200 relative overflow-hidden">
-              <div class="w-full aspect-square rounded overflow-hidden border-2 border-solid flex items-center justify-center bg-white/[0.02] bg-cover bg-center relative cursor-pointer" @click="selectItem(item)" :style="{ borderColor: QUALITY_HEX[item.quality] + '88', backgroundImage: 'url(/img/daoyi.png)' }">
+              <div class="w-full aspect-square rounded overflow-hidden border-2 border-solid flex items-center justify-center bg-white/[0.02] bg-cover bg-center relative cursor-pointer" @click="selectItem(item)" :style="{ ...qBorder(item.quality), backgroundImage: 'url(' + getEquipImage(item.itemName || item.slotName || item.setName) + ')' }">
+                <span v-if="getTierFromSet(item.setName)"
+                      class="absolute top-0 left-0 text-[10px] font-bold px-1.5 py-[1px] rounded-br z-10 leading-none"
+                      :style="tierBadgeStyle(getTierFromSet(item.setName)!)">T{{ getTierFromSet(item.setName) }}</span>
                 <span v-if="item.enhanceLevel > 0"
                       class="absolute top-0 right-0 text-[9px] font-bold text-gold-400 bg-depth-800/90 px-1 rounded border border-gold-400/20 leading-tight z-10">+{{ item.enhanceLevel }}</span>
                 <span class="absolute bottom-0 left-0 right-0 text-center text-[11px] font-medium leading-snug truncate px-1 pb-0.5"
@@ -782,7 +724,7 @@ const showEmptyAll = computed(() =>
 <div v-for="sk in filteredSkills" :key="sk._id"
                class="relative group">
             <div class="w-full rounded flex flex-col items-center justify-center transition-all duration-200 relative overflow-hidden">
-              <div class="w-full aspect-square rounded overflow-hidden border-2 border-solid flex items-center justify-center bg-white/[0.02] bg-cover bg-center relative cursor-pointer" @click="selectSkill(sk)" :style="{ borderColor: QUALITY_HEX[sk.rarity] + '88', backgroundImage: 'url(/img/daoyi.png)' }">
+              <div class="w-full aspect-square rounded overflow-hidden border-2 border-solid flex items-center justify-center bg-white/[0.02] bg-cover bg-center relative cursor-pointer" @click="selectSkill(sk)" :style="{ ...qBorder(sk.rarity), backgroundImage: 'url(/img/gongfa.png)' }">
                 <span v-if="sk.quantity > 1"
                       class="absolute top-0 right-0 text-[9px] font-bold text-depth-200 z-10">{{ sk.quantity }}</span>
                 <span class="absolute bottom-0 left-0 right-0 text-center text-[11px] font-medium leading-snug truncate px-1 pb-0.5"
@@ -810,7 +752,7 @@ const showEmptyAll = computed(() =>
 <div v-for="pill in filteredPills" :key="pill.name"
                class="relative group">
             <div class="w-full rounded flex flex-col items-center justify-center transition-all duration-200 relative overflow-hidden">
-              <div class="w-full aspect-square rounded overflow-hidden border-2 border-solid flex items-center justify-center bg-white/[0.02] bg-cover bg-center relative cursor-pointer" @click="selectPill(pill)" :style="{ borderColor: QUALITY_HEX[PILL_QUALITIES[pill.name] || '白色'] + '88', backgroundImage: 'url(/img/daoyi.png)' }">
+              <div class="w-full aspect-square rounded overflow-hidden border-2 border-solid flex items-center justify-center bg-white/[0.02] bg-cover bg-center relative cursor-pointer" @click="selectPill(pill)" :style="{ ...qBorder(PILL_QUALITIES[pill.name] || '白色'), backgroundImage: 'url(/img/danyao.png)' }">
                 <span class="absolute top-0 right-0 text-[9px] font-bold text-depth-200 z-10">{{ pill.qty }}</span>
                 <span class="absolute bottom-0 left-0 right-0 text-center text-[11px] font-medium leading-snug truncate px-1 pb-0.5"
                       :style="qualityTextStyle(PILL_QUALITIES[pill.name] || '白色')">
@@ -832,12 +774,28 @@ const showEmptyAll = computed(() =>
 <div v-for="(qty, name) in filteredMaterials" :key="name"
                  class="relative group">
               <div class="w-full rounded flex flex-col items-center justify-center transition-all duration-200 relative overflow-hidden">
-                <div class="w-full aspect-square rounded overflow-hidden border-2 border-solid flex items-center justify-center bg-white/[0.02] bg-cover bg-center relative cursor-pointer" @click="selectMaterial(name)" :style="{ borderColor: QUALITY_HEX[MATERIAL_QUALITIES[name]] + '88', backgroundImage: 'url(/img/daoyi.png)' }">
+                <div class="w-full aspect-square rounded overflow-hidden border-2 border-solid flex items-center justify-center bg-white/[0.02] bg-cover bg-center relative cursor-pointer" @click="selectMaterial(name)" :style="{ ...qBorder(MATERIAL_QUALITIES[name]), backgroundImage: 'url(' + getEquipImage(name) + ')' }">
                   <span class="absolute top-0 right-0 text-[9px] font-bold text-depth-200 z-10">{{ qty }}</span>
                   <span class="absolute bottom-0 left-0 right-0 text-center text-[11px] font-medium leading-snug truncate px-1 pb-0.5" :style="qualityTextStyle(MATERIAL_QUALITIES[name])">{{ name }}</span>
                 </div>
               </div>
             </div>
+            </div>
+            <!-- Material detail in "全部" tab -->
+            <div v-if="selectedMaterial && filteredMaterials[selectedMaterial]"
+                 class="rounded-lg p-4 animate-fade-in mt-3"
+                 style="background: var(--bg-section); border: var(--border-section-strong)">
+              <div class="flex items-center gap-3 mb-2">
+                <div class="w-10 h-10 rounded overflow-hidden border-2 border-solid border-white/[0.10] flex items-center justify-center bg-white/[0.02] shrink-0 relative">
+                  <img :src="getEquipImage(selectedMaterial)" class="absolute inset-0 w-full h-full object-cover" alt="" />
+                </div>
+                <div class="flex items-center justify-between flex-1">
+                  <span class="text-sm font-bold text-depth-100">{{ selectedMaterial }}</span>
+                  <span class="text-xs text-depth-400">× {{ filteredMaterials[selectedMaterial] }}</span>
+                </div>
+              </div>
+              <div class="divider mb-2"></div>
+              <p class="text-xs text-depth-300 leading-relaxed">{{ MATERIAL_DESCRIPTIONS[selectedMaterial] || '' }}</p>
             </div>
           </div>
 
@@ -851,12 +809,28 @@ const showEmptyAll = computed(() =>
 <div v-for="(qty, name) in filteredItems" :key="name"
                  class="relative group">
               <div class="w-full rounded flex flex-col items-center justify-center transition-all duration-200 relative overflow-hidden">
-                <div class="w-full aspect-square rounded overflow-hidden border-2 border-solid flex items-center justify-center bg-white/[0.02] bg-cover bg-center relative cursor-pointer" @click="selectBagItem(name)" :style="{ borderColor: QUALITY_HEX[ITEM_QUALITIES[name]] + '88', backgroundImage: 'url(/img/daoyi.png)' }">
+                <div class="w-full aspect-square rounded overflow-hidden border-2 border-solid flex items-center justify-center bg-white/[0.02] bg-cover bg-center relative cursor-pointer" @click="selectBagItem(name)" :style="{ ...qBorder(ITEM_QUALITIES[name]), backgroundImage: 'url(' + getEquipImage(name) + ')' }">
                   <span class="absolute top-0 right-0 text-[9px] font-bold text-depth-200 z-10">{{ qty }}</span>
                   <span class="absolute bottom-0 left-0 right-0 text-center text-[11px] font-medium leading-snug truncate px-1 pb-0.5" :style="qualityTextStyle(ITEM_QUALITIES[name])">{{ name }}</span>
                 </div>
               </div>
             </div>
+            </div>
+            <!-- Item detail in "全部" tab -->
+            <div v-if="selectedBagItem && filteredItems[selectedBagItem]"
+                 class="rounded-lg p-4 animate-fade-in mt-3"
+                 style="background: var(--bg-section); border: var(--border-section-strong)">
+              <div class="flex items-center gap-3 mb-2">
+                <div class="w-10 h-10 rounded overflow-hidden border-2 border-solid border-white/[0.10] flex items-center justify-center bg-white/[0.02] shrink-0 relative">
+                  <img :src="getEquipImage(selectedBagItem)" class="absolute inset-0 w-full h-full object-cover" alt="" />
+                </div>
+                <div class="flex items-center justify-between flex-1">
+                  <span class="text-sm font-bold text-depth-100">{{ selectedBagItem }}</span>
+                  <span class="text-xs text-depth-400">× {{ filteredItems[selectedBagItem] }}</span>
+                </div>
+              </div>
+              <div class="divider mb-2"></div>
+              <p class="text-xs text-depth-300 leading-relaxed">{{ ITEM_DESCRIPTIONS[selectedBagItem] || '' }}</p>
             </div>
           </div>
 
@@ -867,16 +841,19 @@ const showEmptyAll = computed(() =>
     <!-- Equipment Detail Dialog -->
     <Teleport to="body">
       <div v-if="selectedItem && !selectedItem.type" class="fixed inset-0 z-50 flex items-center justify-center p-4"
-           style="background: rgba(5,5,8,0.85)"
+           style="background: var(--bg-modal-overlay)"
            @click.self="clearSelection">
         <div class="w-full max-w-lg animate-fade-in overflow-hidden rounded-lg border border-white/[0.08]"
-             :style="{ background: 'linear-gradient(160deg, rgba(17,17,24,0.98) 0%, rgba(10,10,15,0.99) 100%)' }" @click.stop>
+             :style="{ background: 'var(--bg-modal-content)' }" @click.stop>
           <div class="p-5">
             <!-- Header -->
             <div class="flex items-start justify-between mb-3">
               <div class="flex items-center gap-3">
                 <div class="w-[52px] h-[52px] rounded overflow-hidden border border-dashed border-white/[0.12] flex items-center justify-center bg-white/[0.02] relative">
-                  <img src="/img/daoyi.png" class="absolute inset-0 w-full h-full object-cover" alt="" />
+                  <img :src="getEquipImage(selectedItem.itemName || selectedItem.setName?.replace('套装', ''))" class="absolute inset-0 w-full h-full object-cover" alt="" />
+                  <span v-if="getTierFromSet(selectedItem.setName)"
+                        class="absolute top-0 left-0 text-[8px] font-bold px-1 py-[1px] rounded-br z-10 leading-none"
+                        :style="tierBadgeStyle(getTierFromSet(selectedItem.setName)!)">T{{ getTierFromSet(selectedItem.setName) }}</span>
                 </div>
                 <div>
                   <div class="text-sm font-bold" :style="qualityTextStyle(selectedItem.quality)">
@@ -884,13 +861,24 @@ const showEmptyAll = computed(() =>
                     <span v-if="selectedItem.enhanceLevel > 0" class="text-[11px] font-bold text-gold-400 bg-depth-800/90 px-1.5 rounded border border-gold-400/20 ml-1.5">+{{ selectedItem.enhanceLevel }}</span>
                   </div>
                   <div class="text-[10px] text-depth-400 mt-0.5">{{ SLOT_PIECE_NAMES[selectedItem.equipSlot] || EQUIPMENT_SLOTS[selectedItem.equipSlot] || '未知部位' }}</div>
+                  <!-- Power display -->
+                  <div class="flex items-center gap-1.5 mt-1">
+                    <span class="text-[9px] text-depth-500">战力</span>
+                    <span class="text-[11px] font-bold text-gold-400">{{ computeEquipPower(selectedItem) }}</span>
+                    <span v-if="getEquipPowerDiff(selectedItem) !== null"
+                          class="text-[10px] font-bold flex items-center gap-0.5"
+                          :class="(getEquipPowerDiff(selectedItem) || 0) > 0 ? 'text-jade-400' : 'text-crimson-400'">
+                      {{ (getEquipPowerDiff(selectedItem) || 0) > 0 ? '▲' : '▼' }}
+                      {{ Math.abs(getEquipPowerDiff(selectedItem) || 0) }}
+                    </span>
+                  </div>
                 </div>
               </div>
               <button class="w-6 h-6 flex items-center justify-center text-depth-400 hover:text-depth-200" @click="clearSelection">✕</button>
             </div>
 
             <!-- Base Attributes -->
-            <div class="mb-3 p-3 rounded-lg" style="background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.04)">
+            <div class="mb-3 p-3 rounded-lg" style="background: var(--bg-section); border: var(--border-section)">
               <div class="text-[10px] font-bold tracking-wider text-depth-400 mb-2">基础属性</div>
               <div class="space-y-1">
                 <div v-for="attr in [{ key:'attack', label:'普攻伤害', val: selectedItem.baseAttr?.attack },{ key:'skill', label:'技能伤害', val: selectedItem.baseAttr?.skill },{ key:'defense', label:'防御', val: selectedItem.baseAttr?.defense },{ key:'hp', label:'气血上限', val: selectedItem.baseAttr?.hp },{ key:'dodge', label:'闪避', val: selectedItem.baseAttr?.dodge }]" :key="attr.key">
@@ -899,14 +887,22 @@ const showEmptyAll = computed(() =>
               </div>
             </div>
 
+            <!-- 附魔属性 -->
+            <div v-if="selectedItem.enchant" class="mb-3 p-3 rounded-lg" style="background: var(--bg-section); border: var(--border-section)">
+              <div class="text-[10px] font-bold tracking-wider text-jade-400 mb-1.5">附魔</div>
+              <div class="flex items-center justify-between text-xs">
+                <span class="text-jade-400">{{ selectedItem.enchant.label }}</span>
+              </div>
+            </div>
+
             <!-- Random Affixes -->
-            <div v-if="selectedItem.affixes?.length" class="mb-3 p-3 rounded-lg" style="background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.04)">
+            <div v-if="normalAffixes.length" class="mb-3 p-3 rounded-lg" style="background: var(--bg-section); border: var(--border-section)">
               <div class="text-[10px] font-bold tracking-wider text-depth-400 mb-1.5">随机词条</div>
-              <div v-for="affix in selectedItem.affixes" :key="affix._id || affix.type" class="flex items-center justify-between text-xs"><span class="text-depth-400">{{ formatAffixName(affix.type) }}</span><span class="font-bold" :style="affixTextStyle(affix.value)">+{{ affix.value }}{{ affix.type === '暴击率' || affix.type === '暴击伤害' || affix.type === '攻击速度' || affix.type === '闪避' ? '%' : '' }}</span></div>
+              <div v-for="affix in normalAffixes" :key="affix._id || affix.type" class="flex items-center justify-between text-xs"><span class="text-depth-400">{{ formatAffixName(affix.type) }}</span><span class="font-bold" :style="affixTextStyle(affix.value)">+{{ affix.value }}{{ affix.type === '暴击率' || affix.type === '暴击伤害' || affix.type === '攻击速度' || affix.type === '闪避' || affix.type === '生命偷取' || affix.type === '免疫控制' || affix.type === '格挡' || affix.type === '反震' || affix.type === '穿透' || affix.type === '治疗加深' ? '%' : '' }}</span></div>
             </div>
 
             <!-- Set Bonuses -->
-            <div v-if="getSetForItem(selectedItem)" class="mb-3 p-3 rounded-lg" style="background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.04)">
+            <div v-if="getSetForItem(selectedItem)" class="mb-3 p-3 rounded-lg" style="background: var(--bg-section); border: var(--border-section)">
               <div class="text-[10px] font-bold tracking-wider text-depth-400 mb-1.5">套装属性</div>
               <div class="text-[10px] text-depth-400 mb-1">{{ selectedItem.setName?.replace('套装', '') }} {{ setBonuses.find((s: any) => s.setName === selectedItem.setName)?.count || 0 }}/8</div>
               <div v-for="b in getSetForItem(selectedItem)?.tiers || []" :key="b.tier" class="flex items-center gap-2 text-xs" :class="b.unlocked ? 'text-jade-400' : 'text-depth-500'">
@@ -916,11 +912,14 @@ const showEmptyAll = computed(() =>
             </div>
 
             <!-- Actions -->
-            <div class="flex gap-1.5 pt-3" style="border-top: 1px solid rgba(255,255,255,0.06)">
+            <div class="flex gap-1.5 pt-3" style="border-top: var(--border-section-strong)">
               <button v-if="!selectedItem.isEquipped" class="btn-primary text-xs px-4 py-2" @click="hEquip(selectedItem._id)">装备</button>
               <button v-else class="btn-secondary text-xs px-4 py-2" @click="hUnequip(selectedItem._id)">卸下</button>
-              <button class="btn-danger text-xs px-4 py-2" @click="hDecompose(selectedItem._id)">分解</button>
-              <button v-if="selectedItem.enhanceLevel < 10" class="btn-gold text-xs px-4 py-2" @click="hEnhance(selectedItem._id)">强化</button>
+              <button class="text-xs px-3 py-2 rounded-lg border transition-all"
+                      :class="selectedItem.locked ? 'border-gold-400/30 text-gold-400 bg-gold-400/5' : 'border-white/[0.06] text-depth-400 hover:border-white/[0.12]'"
+                      @click="handleToggleEquipLock($event, selectedItem._id)">
+                {{ selectedItem.locked ? '已锁定' : '锁定' }}
+              </button>
             </div>
           </div>
         </div>
@@ -929,15 +928,15 @@ const showEmptyAll = computed(() =>
     <!-- Pill Detail Dialog -->
     <Teleport to="body">
       <div v-if="selectedItem?.type === 'pill'" class="fixed inset-0 z-50 flex items-center justify-center p-4"
-           style="background: rgba(5,5,8,0.88)"
+           style="background: var(--bg-modal-overlay)"
            @click.self="clearSelection">
         <div class="relative w-full max-w-sm animate-fade-in overflow-hidden rounded-lg border"
-             :style="{ borderColor: (QUALITY_HEX[PILL_QUALITIES[selectedItem.name] || '白色'] || '#6ee7b7') + '44', background: 'linear-gradient(160deg, rgba(17,17,24,0.98) 0%, rgba(10,10,15,0.99) 100%)' }">
+             :style="{ borderColor: (QUALITY_HEX[PILL_QUALITIES[selectedItem.name] || '白色'] || '#6ee7b7') + '44', background: 'var(--bg-modal-content)' }">
           <div class="p-5">
             <div class="flex items-start justify-between mb-3">
               <div class="flex items-center gap-3">
                 <div class="w-[52px] h-[52px] rounded overflow-hidden border-2 border-solid border-white/[0.12] flex items-center justify-center bg-white/[0.02] relative">
-                  <img src="/img/daoyi.png" class="absolute inset-0 w-full h-full object-cover" alt="" />
+                  <img src="/img/danyao.png" class="absolute inset-0 w-full h-full object-cover" alt="" />
                 </div>
                 <div>
                   <div class="text-sm font-bold" :style="qualityTextStyle(PILL_QUALITIES[selectedItem.name] || '白色')">{{ selectedItem.name }}</div>
@@ -957,16 +956,14 @@ const showEmptyAll = computed(() =>
               </button>
             </div>
 
-            <div class="mb-3 p-3 rounded-lg" style="background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.04)">
+            <div class="mb-3 p-3 rounded-lg" style="background: var(--bg-section); border: var(--border-section)">
               <div class="text-[10px] font-bold tracking-wider text-depth-400 mb-2">效果说明</div>
               <div class="text-xs text-depth-200 leading-relaxed">{{ PILL_DESCRIPTIONS[selectedItem.name] || '暂无描述' }}</div>
             </div>
 
 
-            <div class="flex gap-1.5 pt-3" style="border-top: 1px solid rgba(255,255,255,0.06)">
+            <div class="flex gap-1.5 pt-3" style="border-top: var(--border-section-strong)">
               <button class="btn-primary text-xs px-4 py-2" @click="hUsePill(selectedItem.name)">使用</button>
-              <button v-if="selectedItem.name !== '突破丹'"
-                      class="btn-danger text-xs px-4 py-2" @click="hDecomposePill(selectedItem.name)">分解</button>
             </div>
           </div>
         </div>
@@ -976,10 +973,10 @@ const showEmptyAll = computed(() =>
     <!-- Skill Detail Dialog -->
     <Teleport to="body">
       <div v-if="selectedItem?.type === 'skill'" class="fixed inset-0 z-50 flex items-center justify-center p-4"
-           style="background: rgba(5,5,8,0.88)"
+           style="background: var(--bg-modal-overlay)"
            @click.self="clearSelection">
         <div class="relative w-full max-w-sm animate-fade-in overflow-hidden rounded-lg border"
-             :style="{ borderColor: QUALITY_HEX[selectedItem.rarity] + '44', background: 'linear-gradient(160deg, rgba(17,17,24,0.98) 0%, rgba(10,10,15,0.99) 100%)' }">
+             :style="{ ...qBorder(selectedItem.rarity), background: 'var(--bg-modal-content)' }">
           <div class="p-5">
             <div class="flex items-start justify-between mb-3">
               <div class="flex items-center gap-3">
@@ -1010,70 +1007,27 @@ const showEmptyAll = computed(() =>
               </button>
             </div>
 
-            <div v-if="selectedItem.description" class="mb-3 p-3 rounded-lg" style="background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.04)">
+            <div v-if="selectedItem.description" class="mb-3 p-3 rounded-lg" style="background: var(--bg-section); border: var(--border-section)">
               <div class="text-[10px] font-bold tracking-wider text-depth-400 mb-2">功法描述</div>
               <div class="text-xs text-depth-200 leading-relaxed">{{ selectedItem.description }}</div>
             </div>
 
-            <div class="flex gap-1.5 pt-3" style="border-top: 1px solid rgba(255,255,255,0.06)">
+            <div class="flex gap-1.5 pt-3" style="border-top: var(--border-section-strong)">
               <button v-if="!isSkillEquipped(selectedItem._id)"
                       class="btn-primary text-xs px-4 py-2" @click="hEquipSkill(selectedItem._id)">装备</button>
               <button v-else
                       class="btn-secondary text-xs px-4 py-2" @click="hUnequipSkill(selectedItem._id)">卸下</button>
-              <button class="btn-danger text-xs px-4 py-2" @click="hDecomposeSkill(selectedItem._id)">分解</button>
+              <button class="text-xs px-3 py-2 rounded-lg border transition-all"
+                      :class="selectedItem.locked ? 'border-gold-400/30 text-gold-400 bg-gold-400/5' : 'border-white/[0.06] text-depth-400 hover:border-white/[0.12]'"
+                      @click="handleToggleSkillLock($event, selectedItem._id)">
+                {{ selectedItem.locked ? '已锁定' : '锁定' }}
+              </button>
             </div>
           </div>
         </div>
       </div>
     </Teleport>
 
-    <!-- Bulk decompose confirmation -->
-    <Teleport to="body">
-      <div v-if="showDecomposeConfirm" class="fixed inset-0 z-50 flex items-center justify-center p-4"
-           style="background: rgba(5,5,8,0.85)"
-           @click.self="showDecomposeConfirm = false">
-        <div class="relative w-full max-w-sm animate-fade-in overflow-hidden rounded-lg border p-6"
-             style="border-color: rgba(255,255,255,0.06); background: linear-gradient(160deg, rgba(17,17,24,0.98) 0%, rgba(10,10,15,0.99) 100%);">
-          <h2 class="text-lg font-ink font-bold text-depth-100 mb-4 text-center">确认分解</h2>
-          <div class="divider mb-5"></div>
-          <p class="text-sm text-depth-200 text-center mb-5 leading-relaxed">
-            确定分解全部
-            <span class="text-gold-400 font-bold">{{ decomposeTargetCount }}</span> 件
-            <span :style="qualityTextStyle(decomposeTargetQuality, '#ccc')">{{ decomposeTargetQuality }}</span> 装备？
-            <br />
-            <span class="text-xs text-depth-400">预计获得 <span class="text-jade-400 font-medium">{{ decomposeTargetCarbon }}</span> 灵铁</span>
-          </p>
-          <div class="flex gap-3">
-            <button class="btn-secondary flex-1 py-2.5" @click="showDecomposeConfirm = false">取消</button>
-            <button class="btn-danger flex-1 py-2.5" @click="confirmDecomposeAll">确认分解</button>
-          </div>
-        </div>
-      </div>
-    </Teleport>
 
-    <!-- Single decompose confirmation -->
-    <Teleport to="body">
-      <div v-if="showSingleDecomposeConfirm" class="fixed inset-0 z-50 flex items-center justify-center p-4"
-           style="background: rgba(5,5,8,0.85)"
-           @click.self="cancelSingleDecompose">
-        <div class="relative w-full max-w-sm animate-fade-in overflow-hidden rounded-lg border p-6"
-             style="border-color: rgba(255,255,255,0.06); background: linear-gradient(160deg, rgba(17,17,24,0.98) 0%, rgba(10,10,15,0.99) 100%);">
-          <h2 class="text-lg font-ink font-bold text-depth-100 mb-4 text-center">确认分解</h2>
-          <div class="divider mb-5"></div>
-          <p class="text-sm text-depth-200 text-center mb-5 leading-relaxed">
-            确定分解<span v-if="pendingDecompose?.type === 'equipment'">装备</span>
-            <span v-else-if="pendingDecompose?.type === 'pill'">丹药</span>
-            <span v-else-if="pendingDecompose?.type === 'skill'">功法</span>
-            「<span class="text-gold-400 font-bold">{{ pendingDecompose?.name }}</span>」？
-            <br />
-            <span class="text-xs text-depth-400">此操作不可撤销</span>
-          </p>
-          <div class="flex gap-3">
-            <button class="btn-secondary flex-1 py-2.5" @click="cancelSingleDecompose">取消</button>
-            <button class="btn-danger flex-1 py-2.5" @click="confirmSingleDecompose">确认分解</button>
-          </div>
-        </div>
-      </div>
-    </Teleport>
   </div>
 </template>

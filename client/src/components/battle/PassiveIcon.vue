@@ -27,8 +27,8 @@ const RARITY_BORDER: Record<string, string> = {
 
 <template>
   <div class="passive-text"
-       :style="{ borderColor: rarity ? RARITY_BORDER[rarity] || 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.1)',
-                 color: rarity ? RARITY_COLOR[rarity] || 'rgba(255,255,255,0.7)' : 'rgba(255,255,255,0.7)' }"
+       :style="{ borderColor: rarity ? RARITY_BORDER[rarity] || 'rgba(var(--color-overlay-rgb), 0.1)' : 'rgba(var(--color-overlay-rgb), 0.1)',
+                 color: rarity ? RARITY_COLOR[rarity] || 'rgba(var(--color-overlay-rgb), 0.7)' : 'rgba(var(--color-overlay-rgb), 0.7)' }"
        :title="name">
     <span class="passive-text__name">{{ name }}</span>
   </div>
@@ -41,7 +41,7 @@ const RARITY_BORDER: Record<string, string> = {
   justify-content: center;
   padding: 3px 8px;
   border-radius: 6px;
-  background: rgba(255,255,255,0.04);
+  background: rgba(var(--color-overlay-rgb), 0.04);
   border: 1px solid;
   cursor: pointer;
   transition: all 0.2s;
@@ -49,7 +49,7 @@ const RARITY_BORDER: Record<string, string> = {
   white-space: nowrap;
 }
 .passive-text:hover {
-  background: rgba(255,255,255,0.08);
+  background: rgba(var(--color-overlay-rgb), 0.08);
   transform: scale(1.05);
 }
 </style>

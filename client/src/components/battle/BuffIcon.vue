@@ -22,15 +22,15 @@ defineProps<{
   border-radius: 4px;
   font-size: 10px;
   line-height: 1.3;
-  background: rgba(255,255,255,0.04);
-  border: 1px solid rgba(255,255,255,0.06);
+  background: rgba(var(--color-overlay-rgb), 0.04);
+  border: var(--border-section-strong);
   cursor: default;
   transition: all 0.2s;
 }
 .buff-text:hover {
-  background: rgba(255,255,255,0.08);
+  background: rgba(var(--color-overlay-rgb), 0.08);
   border-color: rgba(212,165,116,0.2);
 }
-.buff-text__name { color: rgba(255,255,255,0.8); }
-.buff-text__duration { color: rgba(255,255,255,0.5); margin-left: 1px; }
+.buff-text__name { color: rgba(var(--color-overlay-rgb), 0.8); }
+.buff-text__duration { color: rgba(var(--color-overlay-rgb), 0.5); margin-left: 1px; }
 </style>

@@ -25,11 +25,11 @@ defineProps<{
   font-size: 10px;
   line-height: 1.4;
   cursor: default;
-  border: 1px solid rgba(255,255,255,0.08);
+  border: 1px solid var(--border-subtle-3);
 }
 .status-text__name { }
-.status-text__duration { color: rgba(255,255,255,0.7); }
-.status-text__value { color: rgba(255,255,255,0.7); }
+.status-text__duration { color: rgba(var(--color-overlay-rgb), 0.7); }
+.status-text__value { color: rgba(var(--color-overlay-rgb), 0.7); }
 
 .status-burn { background: rgba(251,146,60,0.15); border-color: rgba(251,146,60,0.25); color: #fb923c; }
 .status-shield { background: rgba(96,165,250,0.15); border-color: rgba(96,165,250,0.25); color: #60a5fa; }

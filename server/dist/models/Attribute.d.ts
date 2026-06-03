@@ -10,6 +10,14 @@ export interface IAttribute extends Document {
         critDmg: number;
         dodge: number;
         speed: number;
+        hit: number;
+        fortune: number;
+        lifeSteal: number;
+        controlImmune: number;
+        block: number;
+        thorns: number;
+        penetrate: number;
+        healAmplify: number;
     };
     equipment: {
         hp: number;
@@ -20,6 +28,14 @@ export interface IAttribute extends Document {
         critDmg: number;
         dodge: number;
         speed: number;
+        hit: number;
+        fortune: number;
+        lifeSteal: number;
+        controlImmune: number;
+        block: number;
+        thorns: number;
+        penetrate: number;
+        healAmplify: number;
     };
     setBonus: {
         hp: number;
@@ -30,6 +46,14 @@ export interface IAttribute extends Document {
         critDmg: number;
         dodge: number;
         speed: number;
+        hit: number;
+        fortune: number;
+        lifeSteal: number;
+        controlImmune: number;
+        block: number;
+        thorns: number;
+        penetrate: number;
+        healAmplify: number;
     };
     skillPercent: {
         hp: number;
@@ -40,6 +64,14 @@ export interface IAttribute extends Document {
         critDmg: number;
         dodge: number;
         speed: number;
+        hit: number;
+        fortune: number;
+        lifeSteal: number;
+        controlImmune: number;
+        block: number;
+        thorns: number;
+        penetrate: number;
+        healAmplify: number;
         all: number;
     };
     pillBuff: {
@@ -47,6 +79,8 @@ export interface IAttribute extends Document {
         hpRegen: number;
         attackBoost: number;
         defenseBoost: number;
+        skillBoost: number;
+        allStatsBoostPct: number;
     };
     updatedAt: Date;
 }

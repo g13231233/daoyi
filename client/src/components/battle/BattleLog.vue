@@ -14,9 +14,9 @@ defineProps<{
 <style scoped>
 .battle-log {
   max-height: 120px; overflow-y: auto; padding: 8px 12px;
-  background: rgba(0,0,0,0.2); border-radius: 0.5rem;
+  background: rgba(var(--color-depth-900-rgb), 0.5); border-radius: 0.5rem;
   font-size: 11px; line-height: 1.6;
 }
-.battle-log__entry { color: rgba(255,255,255,0.5); }
-.battle-log__empty { color: rgba(255,255,255,0.15); font-style: italic; }
+.battle-log__entry { color: rgba(var(--color-overlay-rgb), 0.5); }
+.battle-log__empty { color: rgba(var(--color-overlay-rgb), 0.15); font-style: italic; }
 </style>

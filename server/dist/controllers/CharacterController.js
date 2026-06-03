@@ -12,9 +12,10 @@ const game_1 = require("../types/game");
 const config_1 = require("../config");
 const titles_1 = require("../data/titles");
 function computeItemName(setName, slotName) {
-    const names = game_1.EQUIPMENT_PIECE_NAMES[setName];
+    const baseName = (0, game_1.stripSetQuality)(setName);
+    const names = game_1.EQUIPMENT_PIECE_NAMES[baseName];
     if (!names)
-        return `${setName.replace('套装', '')}${slotName}`;
+        return `${baseName.replace('套装', '')}${slotName}`;
     if (names[slotName])
         return names[slotName];
     const SLOT_DISPLAY_TO_INTERNAL = {
@@ -24,7 +25,7 @@ function computeItemName(setName, slotName) {
     const internalKey = SLOT_DISPLAY_TO_INTERNAL[slotName];
     if (internalKey && names[internalKey])
         return names[internalKey];
-    return `${setName.replace('套装', '')}${slotName}`;
+    return `${baseName.replace('套装', '')}${slotName}`;
 }
 class CharacterController {
     async create(req, res, next) {
@@ -57,7 +58,7 @@ class CharacterController {
     async publicInfo(req, res, next) {
         try {
             const { characterId } = req.params;
-            const character = await models_1.Character.findById(characterId).select('name realm realmLevel gender avatar activeTitle equippedSkills pillBuffs');
+            const character = await models_1.Character.findById(characterId).select('name realm realmLevel gender avatar activeTitle nameEffect equippedSkills pillBuffs');
             if (!character) {
                 return res.status(404).json({ code: 2004, message: '角色不存在', data: null });
             }
@@ -97,7 +98,9 @@ class CharacterController {
                             : `${config_1.config.cdnBaseUrl}${character.avatar}`
                         : null,
                     activeTitle: character.activeTitle || null,
+                    nameEffect: character.nameEffect || '',
                     activeTitleName: character.activeTitle ? (titles_1.TITLE_CONFIG_MAP[character.activeTitle]?.name || character.activeTitle) : null,
+                    activeTitleColor: character.activeTitle ? (titles_1.TITLE_CONFIG_MAP[character.activeTitle]?.color || null) : null,
                     attributes: {
                         maxHp: attrs.maxHp,
                         attack: attrs.attack,

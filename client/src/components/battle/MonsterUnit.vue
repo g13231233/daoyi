@@ -16,7 +16,7 @@ const hpPercent = computed(() => {
 })
 const hpText = computed(() => `${Math.max(0, Math.floor(props.monster.hp))} / ${props.monster.maxHp}`)
 
-const negativeTypes = new Set(['burn', 'heal_block', 'poison', 'weakness', 'slow', 'curse'])
+const negativeTypes = new Set(['burn', 'heal_block', 'poison', 'weakness', 'slow', 'curse', 'vulnerability'])
 
 const statusEffects = computed(() => {
   const m = props.monster
@@ -24,6 +24,11 @@ const statusEffects = computed(() => {
   if (m.burnRemaining > 0) effects.push({ type: 'burn', name: '灼烧', duration: m.burnRemaining })
   if (m.shield > 0) effects.push({ type: 'shield', name: '护盾', value: Math.floor(m.shield) })
   if (m.healBlocked) effects.push({ type: 'heal_block', name: '禁疗' })
+  // Player 玄冰天诀 debuffs on monster
+  if (m.debuffRemaining && m.debuffRemaining > 0) {
+    if (m.slowPct > 0) effects.push({ type: 'slow', name: '寒蚀·减速', duration: m.debuffRemaining })
+    if (m.vulnerabilityPct > 0) effects.push({ type: 'vulnerability', name: '寒蚀·易伤', duration: m.debuffRemaining })
+  }
   return effects
 })
 
@@ -65,7 +70,7 @@ const negativeEffects = computed(() => statusEffects.value.filter(s => negativeT
             class="monster-unit__skill"
             :class="{ 'skill-ready': as.remainingCooldown <= 0, 'skill-cd': as.remainingCooldown > 0 }"
             :style="qualityTextStyle(as.rarity)">
-        {{ as.name }}<template v-if="as.remainingCooldown > 0"> ({{ as.remainingCooldown }})</template>
+        {{ as.name }}<template v-if="as.remainingCooldown > 0"> ({{ Math.ceil(as.remainingCooldown) }})</template>
       </span>
     </div>
   </div>
@@ -89,7 +94,7 @@ const negativeEffects = computed(() => statusEffects.value.filter(s => negativeT
   width: 200px;
   height: 18px;
   border-radius: 3px;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--color-overlay-rgb), 0.04);
   border: 1px solid rgba(220, 76, 60, 0.15);
   overflow: hidden;
 }
@@ -105,7 +110,7 @@ const negativeEffects = computed(() => statusEffects.value.filter(s => negativeT
   position: absolute;
   top: 0; left: 0; right: 0;
   height: 35%;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(var(--color-overlay-rgb), 0.06);
   border-radius: 3px 3px 0 0;
   pointer-events: none;
 }
@@ -147,18 +152,20 @@ const negativeEffects = computed(() => statusEffects.value.filter(s => negativeT
   font-size: 10px;
   line-height: 1.4;
   cursor: default;
-  border: 1px solid rgba(255,255,255,0.08);
+  border: 1px solid var(--border-subtle-3);
 }
 .status-burn { background: rgba(212, 165, 116, 0.15); border-color: rgba(212, 165, 116, 0.25); color: #d4a574; }
 .status-shield { background: rgba(96,165,250,0.15); border-color: rgba(96,165,250,0.25); color: #60a5fa; }
 .status-heal_block { background: rgba(180,180,180,0.12); border-color: rgba(180,180,180,0.2); color: #aaa; }
+.status-slow { background: rgba(148,163,184,0.15); border-color: rgba(148,163,184,0.25); color: #94a3b8; }
+.status-vulnerability { background: rgba(251,146,60,0.15); border-color: rgba(251,146,60,0.25); color: #fb923c; }
 .monster-unit__skills { display: flex; gap: 3px; flex-wrap: wrap; justify-content: center; margin-top: 2px; }
 .monster-unit__skill {
   font-size: 9px; padding: 1px 5px; border-radius: 3px;
-  border: 1px solid rgba(255,255,255,0.06);
+  border: var(--border-section-strong);
 }
 .monster-unit__skill.skill-ready { background: rgba(192,132,252,0.08); border-color: rgba(192,132,252,0.15); }
-.monster-unit__skill.skill-cd { background: rgba(255,255,255,0.02); border-color: rgba(255,255,255,0.04); }
+.monster-unit__skill.skill-cd { background: var(--bg-section); border-color: rgba(var(--color-overlay-rgb), 0.04); }
 .monster-unit__passives { display: flex; gap: 3px; flex-wrap: wrap; justify-content: center; margin-top: 2px; }
 .monster-unit__passive {
   font-size: 9px; padding: 1px 6px; border-radius: 3px;

@@ -3,9 +3,16 @@ import { MarketListing, Character, Equipment, Skill } from '../models';
 import { AppError } from '../middleware';
 import { PILL_CONFIG, ALL_SKILLS } from '../types/game';
 import { mailService } from './MailService';
+import { sectService } from './SectService';
+import { monthlyCardService } from './MonthlyCardService';
 
 const TAX_RATE = 0.05; // 5% transaction tax
-const MAX_LISTINGS_PER_PLAYER = 20;
+const MAX_MARKET_SLOTS = 20;
+const MAX_DAILY_SPENT = 1_000_000;
+const MAX_DAILY_LISTINGS = 50;
+const SLOT_EXPAND_BASE_STONES = 500;
+const SLOT_EXPAND_BASE_CARBON = 10;
+const SLOT_EXPAND_BASE_JADE = 1; // 10次以上每次扩展递增1仙玉
 
 export class MarketService {
   /**
@@ -23,10 +30,22 @@ export class MarketService {
 
     if (price < 1) throw new AppError(9001, '价格必须大于0');
 
-    // Check listing limit
+    // Check listing limit (dynamic slot count)
     const activeCount = await MarketListing.countDocuments({ sellerId: characterId, status: 'active' });
-    if (activeCount >= MAX_LISTINGS_PER_PLAYER) {
-      throw new AppError(9002, `最多同时上架${MAX_LISTINGS_PER_PLAYER}件物品`);
+    const slots = character.marketSlots || 1;
+    if (activeCount >= slots) {
+      throw new AppError(9002, `货架容量不足，请扩展货架（当前 ${activeCount}/${slots}）`);
+    }
+
+    // Check daily listing count (anti-spam)
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+    const todayListings = await MarketListing.countDocuments({
+      sellerId: characterId,
+      createdAt: { $gte: todayStart },
+    });
+    if (todayListings >= MAX_DAILY_LISTINGS) {
+      throw new AppError(9020, `每日上架次数已达上限（${MAX_DAILY_LISTINGS}次），请明日再来`);
     }
 
     // Deduct item from seller's inventory based on type
@@ -54,27 +73,30 @@ export class MarketService {
       }
 
       case 'skill': {
-        const skill = await Skill.findOne({ _id: itemId, characterId });
-        if (!skill) throw new AppError(9005, '功法不存在');
-        if (quantity < 1 || quantity > skill.quantity) throw new AppError(9006, '数量不足');
-        if (character.equippedSkills?.some(id => id.equals(skill._id))) {
+        // 原子扣减技能数量，防止并发超卖
+        if (character.equippedSkills?.some(id => id.equals(new mongoose.Types.ObjectId(itemId)))) {
           throw new AppError(9004, '已装备的功法不能上架');
         }
 
-        const skillConfig = (ALL_SKILLS as any)[skill.skillName];
+        const updatedSkill = await Skill.findOneAndUpdate(
+          { _id: itemId, characterId, quantity: { $gte: quantity } },
+          { $inc: { quantity: -quantity } },
+          { new: true }
+        );
+        if (!updatedSkill) throw new AppError(9005, '功法不存在或数量不足');
+
+        const skillConfig = (ALL_SKILLS as any)[updatedSkill.skillName];
 
         itemData = {
-          skillId: skill.skillId,
-          skillName: skill.skillName,
-          rarity: skill.rarity,
+          skillId: updatedSkill.skillId,
+          skillName: updatedSkill.skillName,
+          rarity: updatedSkill.rarity,
           description: skillConfig?.description || '',
         };
 
-        if (quantity >= skill.quantity) {
-          await Skill.deleteOne({ _id: itemId });
-        } else {
-          skill.quantity -= quantity;
-          await skill.save();
+        // 归零清理
+        if (updatedSkill.quantity <= 0) {
+          await Skill.deleteOne({ _id: new mongoose.Types.ObjectId(itemId) });
         }
         break;
       }
@@ -103,16 +125,33 @@ export class MarketService {
 
       case 'item': {
         const itemName = itemId;
-        const currentItemQty = character.pillInventory?.get(itemName) || 0;
-        if (currentItemQty < quantity) throw new AppError(9009, '道具数量不足');
+        const pillQty = character.pillInventory?.get(itemName) || 0;
+        const matQty = character.materialInventory?.get(itemName) || 0;
+        const totalQty = pillQty + matQty;
+        if (totalQty < quantity) throw new AppError(9009, '道具数量不足');
 
         itemData = { itemName, quality: '金色' };
 
-        if (currentItemQty <= quantity) {
-          character.pillInventory!.delete(itemName);
-        } else {
-          character.pillInventory!.set(itemName, currentItemQty - quantity);
+        // 优先从 materialInventory 扣除，不足再从 pillInventory 扣除
+        let remaining = quantity;
+        if (matQty > 0) {
+          const deductFromMat = Math.min(matQty, remaining);
+          if (deductFromMat >= matQty) {
+            character.materialInventory!.delete(itemName);
+          } else {
+            character.materialInventory!.set(itemName, matQty - deductFromMat);
+          }
+          remaining -= deductFromMat;
         }
+        if (remaining > 0) {
+          if (remaining >= pillQty) {
+            character.pillInventory!.delete(itemName);
+          } else {
+            character.pillInventory!.set(itemName, pillQty - remaining);
+          }
+        }
+        character.markModified('pillInventory');
+        character.markModified('materialInventory');
         await character.save();
         break;
       }
@@ -126,7 +165,10 @@ export class MarketService {
           currentQty = character.carbon || 0;
           isCarbon = true;
         } else {
-          currentQty = character.pillInventory?.get(materialName) || 0;
+          // 合并两处库存检查（草药可能分存在 pillInventory 和 materialInventory）
+          const pillQty = character.pillInventory?.get(materialName) || 0;
+          const matQty = character.materialInventory?.get(materialName) || 0;
+          currentQty = pillQty + matQty;
         }
 
         if (currentQty < quantity) throw new AppError(9009, '材料数量不足');
@@ -136,11 +178,28 @@ export class MarketService {
         if (isCarbon) {
           character.carbon = (character.carbon || 0) - quantity;
         } else {
-          if (currentQty <= quantity) {
-            character.pillInventory!.delete(materialName);
-          } else {
-            character.pillInventory!.set(materialName, currentQty - quantity);
+          // 先扣 pillInventory，不够再从 materialInventory 扣
+          let remaining = quantity;
+          const pillQty = character.pillInventory?.get(materialName) || 0;
+          const deductFromPill = Math.min(pillQty, remaining);
+          if (deductFromPill > 0) {
+            if (deductFromPill >= pillQty) {
+              character.pillInventory!.delete(materialName);
+            } else {
+              character.pillInventory!.set(materialName, pillQty - deductFromPill);
+            }
+            remaining -= deductFromPill;
           }
+          if (remaining > 0) {
+            const matQty = character.materialInventory?.get(materialName) || 0;
+            if (remaining >= matQty) {
+              character.materialInventory!.delete(materialName);
+            } else {
+              character.materialInventory!.set(materialName, matQty - remaining);
+            }
+          }
+          character.markModified('pillInventory');
+          character.markModified('materialInventory');
         }
         await character.save();
         break;
@@ -226,7 +285,6 @@ export class MarketService {
     }
 
     if (buyQuantity !== undefined) {
-      buyQuantity = Math.min(buyQuantity, listing.quantity);
       if (buyQuantity < 1) throw new AppError(9015, '购买数量无效');
       if (buyQuantity > listing.quantity) throw new AppError(9016, '购买数量超过上架数量');
     } else {
@@ -236,9 +294,17 @@ export class MarketService {
     const buyer = await Character.findById(buyerId);
     if (!buyer) throw new AppError(2004, '角色不存在');
 
-    // Calculate unit price and total cost
-    const unitPrice = listing.price / listing.quantity;
-    const totalCost = Math.floor(unitPrice * buyQuantity);
+    // Calculate total cost (round to avoid seller precision loss on partial buys)
+    const totalCost = Math.round(listing.price * buyQuantity / listing.quantity);
+
+    // Check daily spending limit
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const isNewDay = !buyer.dailyMarketDate || buyer.dailyMarketDate.getTime() !== today.getTime();
+    const effectiveDailySpent = isNewDay ? 0 : (buyer.dailyMarketSpent || 0);
+    if (effectiveDailySpent + totalCost > MAX_DAILY_SPENT) {
+      throw new AppError(9017, `今日坊市购买额度已达上限（${MAX_DAILY_SPENT.toLocaleString()} 灵石），请明日再来`);
+    }
 
     if (buyer.spiritStones < totalCost) {
       throw new AppError(9014, '灵石不足');
@@ -271,12 +337,28 @@ export class MarketService {
       [buyAttachment],
     );
 
-    // Deduct spiritStones from buyer
-    buyer.spiritStones -= totalCost;
-    await buyer.save();
+    // Deduct spiritStones and update daily spent atomically (reset if new day)
+    const updateFields: any = {
+      $inc: { spiritStones: -totalCost, dailyMarketSpent: totalCost },
+    };
+    if (isNewDay) {
+      updateFields.$set = { dailyMarketDate: today };
+    }
+    const updatedBuyer = await Character.findOneAndUpdate(
+      { _id: buyerId, spiritStones: { $gte: totalCost } },
+      updateFields,
+      { new: true }
+    );
+    if (!updatedBuyer) {
+      throw new AppError(9014, '灵石不足');
+    }
+    buyer.spiritStones = updatedBuyer.spiritStones;
 
-    // Pay seller (after tax)
-    const tax = Math.floor(totalCost * TAX_RATE);
+    // Pay seller (tax based on seller's card, not buyer's)
+    const sellerCardBenefits = await monthlyCardService.getCardBenefits(listing.sellerId);
+    const taxReduction = sellerCardBenefits?.marketTaxReduction || 0;
+    const effectiveTaxRate = Math.max(0, TAX_RATE * (1 - taxReduction));
+    const tax = Math.floor(totalCost * effectiveTaxRate);
     const sellerPayout = totalCost - tax;
 
     await Character.findByIdAndUpdate(listing.sellerId, { $inc: { spiritStones: sellerPayout } });
@@ -292,6 +374,11 @@ export class MarketService {
       listing.price = listing.price - totalCost;
     }
     await listing.save();
+
+    // 宗门每日任务：坊市采购
+    if (buyer.sectId) {
+      sectService.updateMissionProgress(buyerId, 'daily', 6, 1).catch(() => {});
+    }
 
     return {
       message: '购买成功',
@@ -310,6 +397,7 @@ export class MarketService {
     itemType?: string;
     quality?: string;
     search?: string;
+    sortBy?: string;
     page?: number;
     pageSize?: number;
   }) {
@@ -356,9 +444,16 @@ export class MarketService {
     const pageSize = filters.pageSize || 20;
     const skip = (page - 1) * pageSize;
 
+    let sort: any = { createdAt: -1 }; // default: newest first
+    if (filters.sortBy === 'price_asc') {
+      sort = { price: 1, createdAt: -1 };
+    } else if (filters.sortBy === 'price_desc') {
+      sort = { price: -1, createdAt: -1 };
+    }
+
     const [listings, total] = await Promise.all([
       MarketListing.find(query)
-        .sort({ createdAt: -1 })
+        .sort(sort)
         .skip(skip)
         .limit(pageSize)
         .lean(),
@@ -449,8 +544,9 @@ export class MarketService {
         if (materialName === '灵铁') {
           character.carbon = (character.carbon || 0) + listing.quantity;
         } else {
-          const currentQty = character.pillInventory?.get(materialName) || 0;
-          character.pillInventory!.set(materialName, currentQty + listing.quantity);
+          const currentQty = character.materialInventory?.get(materialName) || 0;
+          character.materialInventory!.set(materialName, currentQty + listing.quantity);
+          character.markModified('materialInventory');
         }
         await character.save();
         break;
@@ -458,84 +554,87 @@ export class MarketService {
     }
   }
 
-  private async giveItemToBuyer(buyerId: mongoose.Types.ObjectId, listing: any, buyQuantity?: number) {
-    const qty = buyQuantity ?? listing.quantity;
-    switch (listing.itemType) {
-      case 'equipment': {
-        // Equipment can only be bought one at a time
-        const equip = new Equipment({
-          characterId: buyerId,
-          equipSlot: listing.itemData.equipSlot,
-          slotName: listing.itemData.slotName,
-          quality: listing.itemData.quality,
-          setName: listing.itemData.setName,
-          itemName: listing.itemData.itemName,
-          baseAttr: listing.itemData.baseAttr,
-          affixes: listing.itemData.affixes,
-          enhanceLevel: listing.itemData.enhanceLevel,
-          isEquipped: false,
-        });
-        await equip.save();
-        break;
-      }
+  /**
+   * Get market info (slot count, daily spent, etc.)
+   */
+  async getMarketInfo(characterId: mongoose.Types.ObjectId) {
+    const character = await Character.findById(characterId);
+    if (!character) throw new AppError(2004, '角色不存在');
 
-      case 'skill': {
-        const existingSkill = await Skill.findOne({
-          characterId: buyerId,
-          skillId: listing.itemData.skillId,
-          rarity: listing.itemData.rarity,
-        });
-        if (existingSkill) {
-          existingSkill.quantity += qty;
-          await existingSkill.save();
-        } else {
-          const skill = new Skill({
-            characterId: buyerId,
-            skillId: listing.itemData.skillId,
-            skillName: listing.itemData.skillName,
-            rarity: listing.itemData.rarity,
-            quantity: qty,
-          });
-          await skill.save();
-        }
-        break;
-      }
+    const activeCount = await MarketListing.countDocuments({ sellerId: characterId, status: 'active' });
 
-      case 'pill': {
-        const character = await Character.findById(buyerId);
-        if (!character) throw new AppError(2004, '角色不存在');
-        const pillName = listing.itemData.pillName;
-        const currentQty = character.pillInventory?.get(pillName) || 0;
-        character.pillInventory!.set(pillName, currentQty + qty);
-        await character.save();
-        break;
-      }
-
-      case 'item': {
-        const character = await Character.findById(buyerId);
-        if (!character) throw new AppError(2004, '角色不存在');
-        const itemName = listing.itemData.itemName;
-        const currentItemQty = character.pillInventory?.get(itemName) || 0;
-        character.pillInventory!.set(itemName, currentItemQty + qty);
-        await character.save();
-        break;
-      }
-
-      case 'material': {
-        const character = await Character.findById(buyerId);
-        if (!character) throw new AppError(2004, '角色不存在');
-        const materialName = listing.itemData.materialName;
-        if (materialName === '灵铁') {
-          character.carbon = (character.carbon || 0) + qty;
-        } else {
-          const currentQty = character.pillInventory?.get(materialName) || 0;
-          character.pillInventory!.set(materialName, currentQty + qty);
-        }
-        await character.save();
-        break;
-      }
+    // Reset daily spent if new day
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    let dailySpent = character.dailyMarketSpent || 0;
+    if (!character.dailyMarketDate || character.dailyMarketDate.getTime() !== today.getTime()) {
+      dailySpent = 0;
     }
+
+    return {
+      marketSlots: character.marketSlots || 1,
+      marketExpandCount: character.marketExpandCount || 0,
+      maxSlots: MAX_MARKET_SLOTS,
+      activeListings: activeCount,
+      dailyMarketSpent: dailySpent,
+      maxDailySpent: MAX_DAILY_SPENT,
+    };
   }
-}
+
+  /**
+   * Expand market shelf slots
+   */
+  async expandSlot(characterId: mongoose.Types.ObjectId) {
+    const character = await Character.findById(characterId);
+    if (!character) throw new AppError(2004, '角色不存在');
+
+    if ((character.marketSlots || 1) >= MAX_MARKET_SLOTS) {
+      throw new AppError(9018, `货架容量已达上限（${MAX_MARKET_SLOTS}格）`);
+    }
+
+    const expandCount = character.marketExpandCount || 0;
+    let stonesCost = 0;
+    let carbonCost = 0;
+    let jadeCost = 0;
+
+    if (expandCount < 10) {
+      // 前10次扩展：消耗灵石 + 灵铁
+      stonesCost = (expandCount + 1) * SLOT_EXPAND_BASE_STONES;
+      carbonCost = (expandCount + 1) * SLOT_EXPAND_BASE_CARBON;
+
+      if (character.spiritStones < stonesCost) {
+        throw new AppError(9014, `灵石不足，扩展货架需要 ${stonesCost.toLocaleString()} 灵石`);
+      }
+      if ((character.carbon || 0) < carbonCost) {
+        throw new AppError(9019, `灵铁不足，扩展货架需要 ${carbonCost} 灵铁`);
+      }
+
+      character.spiritStones -= stonesCost;
+      character.carbon = (character.carbon || 0) - carbonCost;
+    } else {
+      // 10次以上扩展：消耗仙玉，递增
+      jadeCost = (expandCount - 9) * SLOT_EXPAND_BASE_JADE;
+
+      if ((character.jade || 0) < jadeCost) {
+        throw new AppError(9014, `仙玉不足，扩展货架需要 ${jadeCost} 仙玉`);
+      }
+
+      character.jade = (character.jade || 0) - jadeCost;
+    }
+
+    character.marketSlots = (character.marketSlots || 1) + 1;
+    character.marketExpandCount = expandCount + 1;
+    await character.save();
+
+    return {
+      marketSlots: character.marketSlots,
+      marketExpandCount: character.marketExpandCount,
+      stonesCost,
+      carbonCost,
+      jadeCost,
+    };
+  }
+
+  }
 
 export const marketService = new MarketService();

@@ -12,6 +12,15 @@ async function main() {
         // Connect to database
         await (0, database_1.connectDatabase)();
         console.log(`[Server] MongoDB connected: ${config_1.config.mongodbUri}`);
+        // Warn if JWT_SECRET is using default value in production
+        if (!process.env.JWT_SECRET) {
+            if (config_1.config.nodeEnv === 'production') {
+                console.warn('[Server] WARNING: JWT_SECRET not set! Using insecure default. Set JWT_SECRET environment variable.');
+            }
+            else {
+                console.log('[Server] Using default JWT_SECRET for development. Set JWT_SECRET for production.');
+            }
+        }
         // Reset orphaned teams stuck in 'fighting' status from last server shutdown
         const stuckTeams = await models_1.TeamRoom.updateMany({ status: 'fighting' }, { $set: { status: 'recruiting' } });
         if (stuckTeams.modifiedCount > 0) {
@@ -22,10 +31,15 @@ async function main() {
         if (stuckAdventurers.modifiedCount > 0) {
             console.log(`[Server] Reset ${stuckAdventurers.modifiedCount} character(s) stuck in adventuring from previous session`);
         }
-        // Migrate existing characters' maxStamina from 100 → 1000
-        const migrateResult = await models_1.Character.updateMany({ maxStamina: { $lt: 1000 } }, { $set: { maxStamina: 1000 } });
+        // Migrate existing characters' maxStamina from 1000 → 200
+        const migrateResult = await models_1.Character.updateMany({ maxStamina: { $gt: 200 } }, { $set: { maxStamina: 200, stamina: 200 } });
         if (migrateResult.modifiedCount > 0) {
-            console.log(`[Server] Migrated ${migrateResult.modifiedCount} character(s) maxStamina from 100 to 1000`);
+            console.log(`[Server] Migrated ${migrateResult.modifiedCount} character(s) maxStamina from old value to 200`);
+        }
+        // Migrate old monthly card holders to new card system
+        const cardMigrate = await models_1.Character.updateMany({ monthlyCardExpiresAt: { $ne: null }, cardType: 'none' }, { $set: { cardType: 'monthly' } });
+        if (cardMigrate.modifiedCount > 0) {
+            console.log(`[Server] Migrated ${cardMigrate.modifiedCount} character(s) to new card system`);
         }
         // Initialize arena ranking slots
         await services_1.arenaService.initSlots();

@@ -45,6 +45,12 @@ export class BattleController {
       // If all monsters in current wave are dead, check for next wave
       if (result.finished && result.victory) {
         const mapConfig = mapId ? MAP_CONFIG.find(m => m.id === mapId) : null;
+
+        // Solo 凡间: only 1 wave, no elite/boss, return victory directly
+        if (mapConfig?.type === '凡间') {
+          return res.json({ code: 0, message: '成功', data: { ...result, currentWave: wave, finished: true, victory: true } });
+        }
+
         const nextWave = wave + 1;
         const waveIds = mapConfig?.waves?.[nextWave as keyof typeof mapConfig.waves] as number[] | undefined;
 
@@ -61,7 +67,7 @@ export class BattleController {
               finished: false,
               victory: false,
               currentWave: nextWave,
-              skillCooldowns: [],
+              skillCooldowns: (skills || []).map((s: any) => ({ index: s.index, remaining: s.remainingCooldown })),
             },
           });
         }

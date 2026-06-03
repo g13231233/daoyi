@@ -10,8 +10,24 @@ export interface ISect extends Document {
     declaration: string;
     facilities: {
         spiritualVein: number;
-        guardianArray: number;
-        scripturePavilion: number;
+    };
+    workshop: {
+        decomposition: {
+            level: number;
+            price: number;
+        };
+        synthesis: {
+            level: number;
+            price: number;
+        };
+        enhance: {
+            level: number;
+            price: number;
+        };
+        enchant: {
+            level: number;
+            price: number;
+        };
     };
     maxMembers: number;
     pendingApplications: mongoose.Types.ObjectId[];

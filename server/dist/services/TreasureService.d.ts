@@ -6,47 +6,27 @@ interface TreasureItem {
     quality?: string;
     participants: string[];
     displayName?: string;
+    endTime: number;
 }
 export declare class TreasureService {
-    private getRedisKey;
-    /**
-     * Get current treasure item
-     */
-    getCurrentItem(characterId?: mongoose.Types.ObjectId): Promise<{
-        endTime: number;
+    private redisKey;
+    getCurrentItem(characterId?: mongoose.Types.ObjectId): Promise<TreasureItem & {
         hasJoined: boolean;
-        id: string;
-        name: string;
-        type: "skill" | "pill";
-        quality?: string;
-        participants: string[];
-        displayName?: string;
+    } | {
+        closed: true;
+        endTime: number;
     }>;
-    /**
-     * Join treasure contest
-     */
     joinTreasure(characterId: mongoose.Types.ObjectId): Promise<{
         joined: boolean;
         totalParticipants: number;
         winChance: number;
     }>;
-    /**
-     * Auto draw winner - called by cron job every 5 minutes
-     * Returns null if no participants, otherwise awards the item
-     */
-    autoDrawWinner(): Promise<{
-        winnerId: string;
-        winnerName: string;
-        item: TreasureItem;
-        totalParticipants: number;
-    } | null>;
-    /**
-     * Generate a random treasure item
-     */
-    private generateTreasureItem;
-    /**
-     * Get treasure pool — all possible items that can appear
-     */
+    /** 尝试开奖（并发安全：SET NX 锁） */
+    private tryDrawAndReplace;
+    /** 抽奖 + 发奖邮件 + 世界公告 + 记录 */
+    private awardWinner;
+    /** 生成一轮新宝物 */
+    private createRound;
     getPool(): {
         skills: {
             name: string;
@@ -63,10 +43,15 @@ export declare class TreasureService {
             max: string;
         };
     };
-    /**
-     * Get snatch records (last 10)
-     */
-    getRecords(): Promise<any[]>;
+    getRecords(): Promise<{
+        winnerName: string;
+        winnerAvatar: string | null;
+        itemName: string;
+        itemType: "pill" | "skill";
+        quality: string | null;
+        time: string;
+        totalParticipants: number;
+    }[]>;
 }
 export declare const treasureService: TreasureService;
 export {};

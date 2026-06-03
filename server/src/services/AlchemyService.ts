@@ -1,0 +1,441 @@
+import mongoose from 'mongoose';
+import { Alchemy, IAlchemy } from '../models/Alchemy';
+import { Character } from '../models/Character';
+import { AppError } from '../middleware/errorHandler';
+import { bagService } from './BagService';
+import { achievementService } from './AchievementService';
+import { skillTreeService } from './SkillTreeService';
+import {
+  PILL_RECIPES,
+  PILL_CONFIG,
+  PILL_QUALITIES,
+  FARM_HERBS,
+  ALCHEMY_QUALITY_NAMES,
+  ALCHEMY_REFINE_TIMES,
+  ALCHEMY_LEVEL_UNLOCKS,
+  ALCHEMY_EXP_BASE,
+  ALCHEMY_EXP_INCREMENT,
+  ALCHEMY_INITIAL_FURNACES,
+  ALCHEMY_MAX_FURNACES,
+  ALCHEMY_FURNACE_BASE_COST,
+  ALCHEMY_FURNACE_COST_INCREMENT,
+  ALCHEMY_FURNACE_MAX_COST,
+  ALCHEMY_FURNACE_CARBON_BASE_COST,
+  ALCHEMY_FURNACE_CARBON_COST_INCREMENT,
+  ALCHEMY_FURNACE_CARBON_MAX_COST,
+  ALCHEMY_EXP_REWARDS,
+} from '../types/game';
+
+export class AlchemyService {
+  /**
+   * 获取炼丹信息，不存在则自动创建
+   */
+  async getAlchemyInfo(characterId: mongoose.Types.ObjectId) {
+    let alchemy = await Alchemy.findOne({ characterId });
+    if (!alchemy) {
+      alchemy = await Alchemy.create({
+        characterId,
+        level: 1,
+        exp: 0,
+        furnaceCount: ALCHEMY_INITIAL_FURNACES,
+        furnaces: Array.from({ length: ALCHEMY_INITIAL_FURNACES }, (_, i) => ({
+          index: i,
+          pillName: null,
+          herbName: null,
+          startedAt: null,
+        })),
+      });
+    }
+
+    const availableRecipes = this.getAvailableRecipes(alchemy.level);
+    const expandCount = alchemy.furnaceCount - ALCHEMY_INITIAL_FURNACES;
+    const canExpand = alchemy.furnaceCount < ALCHEMY_MAX_FURNACES;
+    const expandCost = this.getFurnaceCost(expandCount);
+    const expandCarbonCost = this.getFurnaceCarbonCost(expandCount);
+
+    return {
+      level: alchemy.level,
+      exp: alchemy.exp,
+      nextLevelExp: this.getLevelUpExp(alchemy.level),
+      furnaceCount: alchemy.furnaceCount,
+      furnaces: alchemy.furnaces,
+      availableRecipes,
+      canExpand,
+      expandCost,
+      expandCarbonCost,
+    };
+  }
+
+  /**
+   * 获取可炼制的丹药列表（根据炼丹等级）
+   */
+  getAvailableRecipes(alchemyLevel: number) {
+    let maxRarity = 0;
+    for (const unlock of ALCHEMY_LEVEL_UNLOCKS) {
+      if (alchemyLevel >= unlock.level) {
+        maxRarity = unlock.rarity;
+      } else {
+        break;
+      }
+    }
+    return PILL_RECIPES.filter(r => {
+      const herb = FARM_HERBS.find(h => h.name === r.herbName);
+      return herb && herb.rarity <= maxRarity;
+    });
+  }
+
+  /**
+   * 根据草药名称获取品质等级
+   */
+  private getHerbQuality(herbName: string): number {
+    const herb = FARM_HERBS.find(h => h.name === herbName);
+    return herb ? herb.rarity : 0;
+  }
+
+  /**
+   * 单个炼制：指定炉位炼制指定丹药
+   */
+  async startSingleRefining(characterId: mongoose.Types.ObjectId, slotIndex: number, pillName: string) {
+    const alchemy = await Alchemy.findOne({ characterId });
+    if (!alchemy) throw new AppError(2004, '炼丹数据不存在，请先通过炼丹界面初始化');
+
+    // 查找指定炉位
+    const slot = alchemy.furnaces.find(f => f.index === slotIndex);
+    if (!slot) throw new AppError(1006, '炉位不存在');
+    if (slot.pillName !== null || slot.startedAt !== null) {
+      throw new AppError(9501, '该炉位非空闲状态');
+    }
+
+    // 查找配方
+    const allRecipes = this.getAvailableRecipes(alchemy.level);
+    const recipe = allRecipes.find(r => r.pillName === pillName);
+    if (!recipe) throw new AppError(9502, '该丹药未解锁或不存在');
+    if (!PILL_CONFIG[pillName]) throw new AppError(9502, '丹药配置不存在');
+
+    // 检查材料
+    const character = await Character.findById(characterId);
+    if (!character) throw new AppError(2004, '角色不存在');
+
+    const herbQty = character.materialInventory?.get(recipe.herbName) || 0;
+    if (herbQty < recipe.quantity) {
+      throw new AppError(9503, `材料不足，需要 ${recipe.herbName}×${recipe.quantity}`);
+    }
+
+    // 消耗材料
+    const newHerbQty = herbQty - recipe.quantity;
+    if (newHerbQty <= 0) {
+      character.materialInventory.delete(recipe.herbName);
+    } else {
+      character.materialInventory.set(recipe.herbName, newHerbQty);
+    }
+    character.markModified('materialInventory');
+    await character.save();
+
+    // 占用炉位
+    slot.pillName = pillName;
+    slot.herbName = recipe.herbName;
+    slot.startedAt = new Date();
+
+    alchemy.markModified('furnaces');
+    await alchemy.save();
+
+    return { furnaces: alchemy.furnaces };
+  }
+
+  /**
+   * 一键炼制：填充所有空闲炉位，有多少材料炼多少炉
+   */
+  async startRefining(characterId: mongoose.Types.ObjectId, pillName: string) {
+    const alchemy = await Alchemy.findOne({ characterId });
+    if (!alchemy) throw new AppError(2004, '炼丹数据不存在，请先通过炼丹界面初始化');
+
+    // 查找所有空闲炉位
+    const emptySlots = alchemy.furnaces.filter(f => f.pillName === null && f.startedAt === null);
+    if (emptySlots.length === 0) {
+      throw new AppError(9501, '没有空闲的炼丹炉');
+    }
+
+    // 查找配方
+    const allRecipes = this.getAvailableRecipes(alchemy.level);
+    const recipe = allRecipes.find(r => r.pillName === pillName);
+    if (!recipe) {
+      throw new AppError(9502, '该丹药未解锁或不存在');
+    }
+
+    // 验证丹药存在
+    if (!PILL_CONFIG[pillName]) {
+      throw new AppError(9502, '丹药配置不存在');
+    }
+
+    // 检查材料
+    const character = await Character.findById(characterId);
+    if (!character) throw new AppError(2004, '角色不存在');
+
+    const herbQty = character.materialInventory?.get(recipe.herbName) || 0;
+    if (herbQty < recipe.quantity) {
+      throw new AppError(9503, `材料不足，需要 ${recipe.herbName}×${recipe.quantity}`);
+    }
+
+    // 计算可炼制炉数：材料够多少份 + 空闲炉位数，取较小值
+    const maxBatches = Math.floor(herbQty / recipe.quantity);
+    const batchCount = Math.min(maxBatches, emptySlots.length);
+
+    // 批量消耗材料
+    character.materialInventory.set(recipe.herbName, herbQty - recipe.quantity * batchCount);
+    character.markModified('materialInventory');
+    await character.save();
+
+    // 批量占用炉位
+    const now = new Date();
+    for (let i = 0; i < batchCount; i++) {
+      emptySlots[i].pillName = pillName;
+      emptySlots[i].herbName = recipe.herbName;
+      emptySlots[i].startedAt = now;
+    }
+
+    alchemy.markModified('furnaces');
+    await alchemy.save();
+
+    return { furnaces: alchemy.furnaces, startedCount: batchCount };
+  }
+
+  /**
+   * 收丹（批量收取）
+   */
+  async collectPills(characterId: mongoose.Types.ObjectId, slotIndices: number[]) {
+    const alchemy = await Alchemy.findOne({ characterId });
+    if (!alchemy) throw new AppError(2004, '角色不存在');
+
+    const character = await Character.findById(characterId);
+    if (!character) throw new AppError(2004, '角色不存在');
+
+    const now = Date.now();
+    const collected: { pillName: string; quality: string }[] = [];
+
+    const indicesToCollect = slotIndices.length > 0
+      ? slotIndices
+      : alchemy.furnaces.filter(f => f.pillName !== null && f.startedAt !== null).map(f => f.index);
+
+    // Pre-check bag capacity: count new unique pill types that will be added
+    const readyNewTypes = new Set<string>();
+    for (const idx of indicesToCollect) {
+      const slot = alchemy.furnaces.find(f => f.index === idx);
+      if (!slot || !slot.pillName || !slot.startedAt) continue;
+      const herb = FARM_HERBS.find(h => h.name === slot.herbName);
+      if (!herb) continue;
+      const refineTime = ALCHEMY_REFINE_TIMES[herb.rarity] || 600;
+      if ((now - slot.startedAt.getTime()) / 1000 < refineTime) continue;
+      if (!character.pillInventory?.has(slot.pillName)) {
+        readyNewTypes.add(slot.pillName);
+      }
+    }
+    if (readyNewTypes.size > 0) {
+      await bagService.ensureBagSpace(characterId, readyNewTypes.size);
+    }
+
+    // Load skill tree for alchemy yield bonus
+    const skillAlloc = await skillTreeService.loadAllocations(characterId);
+    const alchemyYieldMult = skillTreeService.getAlchemyYieldBonus(skillAlloc);
+    const extraChance = alchemyYieldMult - 1;
+
+    for (const idx of indicesToCollect) {
+      const slot = alchemy.furnaces.find(f => f.index === idx);
+      if (!slot || !slot.pillName || !slot.startedAt) continue;
+
+      // 计算炼制时间
+      const herb = FARM_HERBS.find(h => h.name === slot.herbName);
+      if (!herb) continue;
+      const refineTime = ALCHEMY_REFINE_TIMES[herb.rarity] || 600;
+      const elapsed = (now - slot.startedAt.getTime()) / 1000;
+      if (elapsed < refineTime) continue;
+
+      // 产出品质按丹药固定（PILL_QUALITIES），不随机
+      const qualityIndex = PILL_QUALITIES[slot.pillName];
+      if (qualityIndex === undefined) continue;
+      const outputQuality = ALCHEMY_QUALITY_NAMES[qualityIndex];
+
+      // 技能树丹道加成：概率额外产出
+      const qty = Math.random() < extraChance ? 2 : 1;
+
+      // 存入角色丹药背包
+      const currentQty = character.pillInventory?.get(slot.pillName) || 0;
+      character.pillInventory.set(slot.pillName, currentQty + qty);
+
+      for (let i = 0; i < qty; i++) {
+        collected.push({ pillName: slot.pillName, quality: outputQuality });
+      }
+
+      // 清空炉位
+      slot.pillName = null;
+      slot.herbName = null;
+      slot.startedAt = null;
+
+      // 炼丹经验
+      const expReward = ALCHEMY_EXP_REWARDS[herb.rarity] || 15;
+      alchemy.exp += expReward;
+    }
+
+    character.markModified('pillInventory');
+    await character.save();
+
+    // 升级检查
+    let leveledUp = false;
+    while (alchemy.level < 30) {
+      const needed = this.getLevelUpExp(alchemy.level);
+      if (alchemy.exp >= needed) {
+        alchemy.exp -= needed;
+        alchemy.level++;
+        leveledUp = true;
+      } else {
+        break;
+      }
+    }
+
+    alchemy.markModified('furnaces');
+    await alchemy.save();
+
+    // 成就追踪：炼制丹药
+    try {
+      if (collected.length > 0) {
+        await achievementService.updateProgress(characterId.toString(), 'pill_refine', collected.length);
+        // 检查最高品质丹药
+        let maxQualityIndex = -1;
+        for (const c of collected) {
+          const qi = PILL_QUALITIES[c.pillName];
+          if (qi !== undefined && qi > maxQualityIndex) maxQualityIndex = qi;
+        }
+        if (maxQualityIndex >= 0) {
+          await achievementService.updateProgress(characterId.toString(), 'pill_quality', 0, {
+            qualityIndex: maxQualityIndex,
+          });
+        }
+      }
+    } catch (e) {
+      console.error('[Achievement] Failed to update alchemy progress:', e);
+    }
+
+    return {
+      furnaces: alchemy.furnaces,
+      collected,
+      leveledUp,
+      newLevel: alchemy.level,
+      alchemyExp: alchemy.exp,
+      nextLevelExp: this.getLevelUpExp(alchemy.level),
+    };
+  }
+
+  /**
+   * 释放异火 - 消耗1个异火，所有炼制中的丹药缩短5分钟
+   */
+  async releaseStrangeFire(characterId: mongoose.Types.ObjectId) {
+    const alchemy = await Alchemy.findOne({ characterId });
+    if (!alchemy) throw new AppError(2004, '角色不存在');
+
+    const character = await Character.findById(characterId);
+    if (!character) throw new AppError(2004, '角色不存在');
+
+    // 检查异火数量
+    const fireCount = character.pillInventory?.get('异火') || 0;
+    if (fireCount < 1) {
+      throw new AppError(9501, '异火不足');
+    }
+
+    // 检查是否有炼制中的丹药
+    const refiningSlots = alchemy.furnaces.filter(f => f.pillName !== null && f.startedAt !== null);
+    if (refiningSlots.length === 0) {
+      throw new AppError(9501, '没有炼制中的丹药');
+    }
+
+    // 消耗1个异火（归零时清理条目）
+    const newFireCount = fireCount - 1;
+    if (newFireCount <= 0) {
+      character.pillInventory!.delete('异火');
+    } else {
+      character.pillInventory!.set('异火', newFireCount);
+    }
+    character.markModified('pillInventory');
+
+    // 每个炼制中的炉位缩减5分钟（300000毫秒）
+    const REDUCE_MS = 5 * 60 * 1000;
+    for (const slot of refiningSlots) {
+      if (slot.startedAt) {
+        slot.startedAt = new Date(slot.startedAt.getTime() - REDUCE_MS);
+      }
+    }
+
+    alchemy.markModified('furnaces');
+    await alchemy.save();
+    await character.save();
+
+    return { furnaces: alchemy.furnaces };
+  }
+
+  /**
+   * 购买炼丹炉
+   */
+  async buyFurnace(characterId: mongoose.Types.ObjectId) {
+    const alchemy = await Alchemy.findOne({ characterId });
+    if (!alchemy) throw new AppError(2004, '炼丹数据不存在，请先通过炼丹界面初始化');
+
+    if (alchemy.furnaceCount >= ALCHEMY_MAX_FURNACES) {
+      throw new AppError(9504, '炼丹炉已达上限');
+    }
+
+    const expandCount = alchemy.furnaceCount - ALCHEMY_INITIAL_FURNACES;
+    const cost = this.getFurnaceCost(expandCount);
+    const carbonCost = this.getFurnaceCarbonCost(expandCount);
+
+    const character = await Character.findById(characterId);
+    if (!character) throw new AppError(2004, '角色不存在');
+    if (character.spiritStones < cost) {
+      throw new AppError(9505, `灵石不足，需要 ${cost} 灵石`);
+    }
+    if ((character.carbon || 0) < carbonCost) {
+      throw new AppError(9505, `灵铁不足，需要 ${carbonCost} 灵铁，当前拥有 ${character.carbon || 0}`);
+    }
+
+    character.spiritStones -= cost;
+    character.carbon = (character.carbon || 0) - carbonCost;
+    await character.save();
+
+    const newIndex = alchemy.furnaceCount;
+    alchemy.furnaces.push({ index: newIndex, pillName: null, herbName: null, startedAt: null } as any);
+    alchemy.furnaceCount = newIndex + 1;
+
+    alchemy.markModified('furnaces');
+    await alchemy.save();
+
+    return {
+      furnaceCount: alchemy.furnaceCount,
+      spiritStones: character.spiritStones,
+      carbon: character.carbon,
+      cost,
+      carbonCost,
+    };
+  }
+
+  /**
+   * 获取炼丹炉购买灵铁消耗
+   */
+  private getFurnaceCarbonCost(expandCount: number): number {
+    const cost = ALCHEMY_FURNACE_CARBON_BASE_COST + expandCount * ALCHEMY_FURNACE_CARBON_COST_INCREMENT;
+    return Math.min(cost, ALCHEMY_FURNACE_CARBON_MAX_COST);
+  }
+
+  /**
+   * 获取升级所需经验
+   */
+  private getLevelUpExp(level: number): number {
+    return ALCHEMY_EXP_BASE + level * ALCHEMY_EXP_INCREMENT;
+  }
+
+  /**
+   * 获取炼丹炉购买费用
+   */
+  private getFurnaceCost(expandCount: number): number {
+    const cost = ALCHEMY_FURNACE_BASE_COST + expandCount * ALCHEMY_FURNACE_COST_INCREMENT;
+    return Math.min(cost, ALCHEMY_FURNACE_MAX_COST);
+  }
+}
+
+export const alchemyService = new AlchemyService();

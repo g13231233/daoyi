@@ -53,6 +53,12 @@ export declare class MailService {
     markMailRead(characterId: mongoose.Types.ObjectId, mailId: string): Promise<{
         success: boolean;
     }>;
+    /**
+     * Mark all unread mails as read
+     */
+    markAllMailRead(characterId: mongoose.Types.ObjectId): Promise<{
+        modifiedCount: number;
+    }>;
 }
 export declare const mailService: MailService;
 //# sourceMappingURL=MailService.d.ts.map

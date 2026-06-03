@@ -84,11 +84,13 @@ export function useTeamBattle(teamId: string) {
 
     if (dmg.value > 0) {
       if (dmg.isCrit) {
-        addFloat(`暴击 ${dmg.value}`, 'crit', target, targetIdx)
+        const prefix = dmg.label ? `${dmg.label} ` : ''
+        addFloat(`${prefix}暴击 ${dmg.value}`, 'crit', target, targetIdx)
       } else if (attackerType === 'player') {
         addFloat(`普攻 ${dmg.value}`, 'player_attack', target, targetIdx)
       } else {
-        addFloat(`伤害 ${dmg.value}`, 'monster_attack', target, targetIdx)
+        const prefix = dmg.label ? `${dmg.label} ` : ''
+        addFloat(`${prefix}${dmg.value}`, 'monster_attack', target, targetIdx)
       }
     }
 
@@ -141,6 +143,21 @@ export function useTeamBattle(teamId: string) {
 
   function processSkillDamage(damageNumbers: any[], memberIndex: number) {
     for (const dn of damageNumbers) {
+      // Status text (value=0 with label): 禁疗!, 灼烧, 寒蚀!, 木灵 等
+      if (dn.value <= 0 && dn.label) {
+        let target: 'monster' | 'player' = 'monster'
+        let targetIdx = 0
+        if (dn.target === -1) {
+          target = 'player'
+          targetIdx = memberIndex
+        } else {
+          targetIdx = monsters.value.findIndex((m: any) => m.id === dn.target)
+          if (targetIdx < 0) targetIdx = 0
+        }
+        const st = dn.type === 'regen' ? 'heal' : dn.type
+        addFloat(dn.label, st, target, targetIdx)
+        continue
+      }
       if (dn.value <= 0) continue
       let type = dn.isCrit ? 'crit' : 'skill'
       let target: 'monster' | 'player' = 'monster'

@@ -1,5 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
-import { EQUIPMENT_PIECE_NAMES } from '../types/game';
+import { EQUIPMENT_PIECE_NAMES, stripSetQuality } from '../types/game';
 
 export interface IAffix {
   type: string;
@@ -20,8 +20,14 @@ export interface IEquipment extends Document {
     dodge?: number;
   };
   affixes: IAffix[];
+  enchant?: {
+    type: string;
+    value: number;
+    label: string;
+  };
   isEquipped: boolean;
   enhanceLevel: number;
+  locked: boolean;
   createdAt: Date;
 }
 
@@ -62,6 +68,11 @@ const EquipmentSchema = new Schema<IEquipment>(
       type: { type: String, required: true },
       value: { type: Number, required: true },
     }],
+    enchant: {
+      type: { type: String },
+      value: { type: Number },
+      label: { type: String },
+    },
     isEquipped: {
       type: Boolean,
       default: false,
@@ -70,7 +81,11 @@ const EquipmentSchema = new Schema<IEquipment>(
       type: Number,
       default: 0,
       min: 0,
-      max: 10,
+      max: 20,
+    },
+    locked: {
+      type: Boolean,
+      default: false,
     },
   },
   {
@@ -83,8 +98,13 @@ EquipmentSchema.index({ characterId: 1, isEquipped: 1 });
 
 // Virtual: real equipment piece name
 EquipmentSchema.virtual('itemName').get(function () {
-  const names = EQUIPMENT_PIECE_NAMES[this.setName];
-  if (!names) return `${this.setName.replace('套装', '')}${this.slotName}`;
+  const baseName = stripSetQuality(this.setName);
+  const names = EQUIPMENT_PIECE_NAMES[baseName];
+  if (!names) return `${baseName.replace('套装', '')}${this.slotName}`;
+
+  // If slotName is already a known piece name (e.g. "混沌剑"), return directly
+  const knownPieceNames = new Set(Object.values(names));
+  if (knownPieceNames.has(this.slotName)) return this.slotName;
 
   // Try direct lookup (for records stored with internal slot names)
   if (names[this.slotName]) return names[this.slotName];
@@ -99,7 +119,7 @@ EquipmentSchema.virtual('itemName').get(function () {
   if (internalKey && names[internalKey]) return names[internalKey];
 
   // Fallback for unknown combinations
-  return `${this.setName.replace('套装', '')}${this.slotName}`;
+  return `${baseName.replace('套装', '')}${this.slotName}`;
 });
 
 // Include virtuals in JSON output

@@ -7,6 +7,10 @@ export interface IUser extends Document {
     loginAttempts: number;
     lockedUntil: Date | null;
     contact: string;
+    isBanned: boolean;
+    bannedReason: string;
+    bannedAt: Date | null;
+    bannedBy: mongoose.Types.ObjectId | null;
     createdAt: Date;
     updatedAt: Date;
 }

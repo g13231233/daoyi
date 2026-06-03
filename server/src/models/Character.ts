@@ -54,7 +54,10 @@ export interface ICharacter extends Document {
   }>;
   pillInventory: Map<string, number>;
   materialInventory: Map<string, number>;
+  jade: number;
   heavenTokens: number;
+  arenaPoints: number;
+  daoYiOccupyCount: number;
   consecutiveFailures: number;
   carbon: number;
   breakthroughCooldownUntil: Date | null;
@@ -62,8 +65,17 @@ export interface ICharacter extends Document {
   shield: number;
   avatar: string | null;
   activeTitle: string | null;
+  nameEffect: string;
+  cardType: string;
+  monthlyCardExpiresAt: Date | null;
+  marketSlots: number;
+  marketExpandCount: number;
+  dailyMarketSpent: number;
+  dailyMarketDate: Date | null;
   sectId: mongoose.Types.ObjectId | null;
   sectLeaveAt: Date | null;
+  skillPoints: number;
+  skillTree: Map<string, number>;
   isAdventuring: boolean;
   adventureStartedAt: Date | null;
   adventureItems: AdventureItem[];
@@ -107,12 +119,12 @@ const CharacterSchema = new Schema<ICharacter>(
     },
     stamina: {
       type: Number,
-      default: 1000,
+      default: 200,
       min: 0,
     },
     maxStamina: {
       type: Number,
-      default: 1000,
+      default: 200,
     },
     staminaPillUsed: {
       type: Number,
@@ -176,6 +188,9 @@ const CharacterSchema = new Schema<ICharacter>(
     pillInventory: { type: Map, of: Number, default: {} },
     materialInventory: { type: Map, of: Number, default: {} },
     heavenTokens: { type: Number, default: 0 },
+    arenaPoints: { type: Number, default: 0 },
+    daoYiOccupyCount: { type: Number, default: 0 },
+    jade: { type: Number, default: 0 },
     consecutiveFailures: { type: Number, default: 0 },
     carbon: { type: Number, default: 0 },
     breakthroughCooldownUntil: { type: Date, default: null },
@@ -183,8 +198,17 @@ const CharacterSchema = new Schema<ICharacter>(
     shield: { type: Number, default: 0 },
     avatar: { type: String, default: null },
     activeTitle: { type: String, default: null },
+    nameEffect: { type: String, default: '' },
+    cardType: { type: String, enum: ['none', 'monthly', 'quarterly', 'yearly'], default: 'none' },
+    monthlyCardExpiresAt: { type: Date, default: null },
+    marketSlots: { type: Number, default: 1, min: 1, max: 20 },
+    marketExpandCount: { type: Number, default: 0 },
+    dailyMarketSpent: { type: Number, default: 0 },
+    dailyMarketDate: { type: Date, default: null },
     sectId: { type: Schema.Types.ObjectId, ref: 'Sect', default: null },
     sectLeaveAt: { type: Date, default: null },
+    skillPoints: { type: Number, default: 0 },
+    skillTree: { type: Map, of: Number, default: {} },
     isAdventuring: { type: Boolean, default: false },
     adventureStartedAt: { type: Date, default: null },
     adventureItems: [{

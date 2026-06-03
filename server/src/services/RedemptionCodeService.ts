@@ -5,7 +5,7 @@ import { ALL_SKILLS, PILL_CONFIG, ITEM_TYPES } from '../types/game';
 import { mailService } from './MailService';
 
 export class RedemptionCodeService {
-  async redeemCode(characterId: mongoose.Types.ObjectId, code: string) {
+  async redeemCode(characterId: mongoose.Types.ObjectId, code: string): Promise<any> {
     const doc = await RedemptionCode.findOne({ code: code.toUpperCase() });
     if (!doc) throw new AppError(6001, '兑换码不存在');
 

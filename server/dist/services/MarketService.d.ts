@@ -36,6 +36,7 @@ export declare class MarketService {
         itemType?: string;
         quality?: string;
         search?: string;
+        sortBy?: string;
         page?: number;
         pageSize?: number;
     }): Promise<{
@@ -58,7 +59,27 @@ export declare class MarketService {
         __v: number;
     })[]>;
     private returnItemToSeller;
-    private giveItemToBuyer;
+    /**
+     * Get market info (slot count, daily spent, etc.)
+     */
+    getMarketInfo(characterId: mongoose.Types.ObjectId): Promise<{
+        marketSlots: number;
+        marketExpandCount: number;
+        maxSlots: number;
+        activeListings: number;
+        dailyMarketSpent: number;
+        maxDailySpent: number;
+    }>;
+    /**
+     * Expand market shelf slots
+     */
+    expandSlot(characterId: mongoose.Types.ObjectId): Promise<{
+        marketSlots: number;
+        marketExpandCount: number;
+        stonesCost: number;
+        carbonCost: number;
+        jadeCost: number;
+    }>;
 }
 export declare const marketService: MarketService;
 //# sourceMappingURL=MarketService.d.ts.map

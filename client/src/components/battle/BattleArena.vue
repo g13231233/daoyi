@@ -56,8 +56,8 @@ function getMapBg(mapId: number) {
 <style scoped>
 .battle-arena {
   position: relative; border-radius: 0.5rem;
-  background: linear-gradient(160deg, rgba(17,17,24,0.95) 0%, rgba(10,10,15,0.98) 100%);
-  border: 1px solid rgba(255,255,255,0.04);
+  background: var(--bg-modal-content);
+  border: var(--border-section);
   box-shadow: 0 2px 8px rgba(0,0,0,0.4); padding: 28px 16px; overflow: hidden;
   display: flex; flex-direction: column;
 }

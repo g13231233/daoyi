@@ -6,12 +6,25 @@ import { Character } from '../models';
 import { chatHandler } from './chatHandler';
 import { arenaHandler } from './arenaHandler';
 import { teamHandler } from './teamHandler';
-import { worldBossHandler } from './worldBossHandler';
 import { TITLE_CONFIG_MAP } from '../data/titles';
 
 let io: SocketIOServer;
 
 export function initSocket(httpServer: HTTPServer) {
+  // 服务端重启时清理 Redis 残留在线状态，避免旧 socket 数据未正确清理
+  const redis = getRedis();
+  redis.del('online:users').catch(() => {});
+  // 扫描并清理所有 user socket 集，防止旧 socket ID 导致 SCARD 永不归零
+  const cleanSocketSets = async () => {
+    let cursor = '0';
+    do {
+      const [next, keys] = await redis.scan(cursor, 'MATCH', 'user:*:sockets', 'COUNT', 100);
+      cursor = next;
+      if (keys.length > 0) await redis.del(...keys);
+    } while (cursor !== '0');
+  };
+  cleanSocketSets().catch(() => {});
+
   io = new SocketIOServer(httpServer, {
     cors: {
       origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
@@ -44,7 +57,6 @@ export function initSocket(httpServer: HTTPServer) {
     chatHandler(io, socket);
     arenaHandler(io, socket);
     teamHandler(io, socket);
-    worldBossHandler(io, socket);
 
     // Then do async DB lookups
     try {
@@ -77,10 +89,19 @@ export function initSocket(httpServer: HTTPServer) {
     // Handle disconnect
     socket.on('disconnect', async () => {
       console.log(`[Socket] User disconnected: ${user.username}`);
-      await redis.srem('online:users', user.userId);
-      await redis.srem(`user:${user.userId}:sockets`, socket.id);
-      const newCount = await redis.scard('online:users');
-      io.emit('online:count', newCount);
+      try {
+        await redis.srem(`user:${user.userId}:sockets`, socket.id);
+        const remainingSockets = await redis.scard(`user:${user.userId}:sockets`);
+        if (remainingSockets === 0) {
+          await redis.srem('online:users', user.userId);
+        }
+        const newCount = await redis.scard('online:users');
+        io.emit('online:count', newCount);
+      } catch (err) {
+        console.error(`[Socket] Disconnect cleanup failed for ${user.username}:`, err);
+        // 即使 Redis 操作失败，也尝试直接从在线集合移除，防止僵尸记录
+        try { await redis.srem('online:users', user.userId); } catch {}
+      }
     });
 
     // Heartbeat

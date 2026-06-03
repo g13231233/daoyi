@@ -4,38 +4,39 @@ import {
   SectMember, ISectMember,
   SectLog,
   SectMission,
-  SectBeast,
   Character,
-  Skill,
 } from '../models';
 import { AppError } from '../middleware';
 import { mailService } from './MailService';
-import { randomInt, weightedRandom } from '../utils/random';
-import { ALL_SKILLS, PILL_CONFIG } from '../types/game';
+import { titleService } from './TitleService';
+import { achievementService } from './AchievementService';
 
 const REALM_ORDER = ['练气', '筑基', '金丹', '元婴', '化神', '炼虚', '合体', '大乘', '渡劫', '仙尊', '圣尊', '道尊'];
 
 // Sect level config: [exp, spiritStones]
 const SECT_LEVEL_CONFIG: [number, number][] = [
   [0, 0],
-  [1000, 5000],
-  [3000, 15000],
-  [8000, 40000],
-  [20000, 100000],
-  [50000, 250000],
-  [120000, 500000],
-  [300000, 1000000],
-  [600000, 2000000],
-  [1000000, 5000000],
+  [500, 3000],
+  [1500, 8000],
+  [3000, 20000],
+  [6000, 50000],
+  [12000, 100000],
+  [25000, 200000],
+  [50000, 400000],
+  [80000, 800000],
+  [120000, 1500000],
 ];
 
 // Mission configs
 const DAILY_MISSIONS = [
-  { id: 1, name: '斩妖除魔', desc: '击败 3 只怪物', target: 3, contribution: 15, sectExp: 50 },
-  { id: 2, name: '灵石捐献', desc: '捐献 100 灵石', target: 100, contribution: 10, sectExp: 30 },
-  { id: 3, name: '灵脉吐纳', desc: '修炼 1 分钟', target: 1, contribution: 10, sectExp: 30 },
-  { id: 4, name: '通天试炼', desc: '挑战 1 层通天塔', target: 1, contribution: 20, sectExp: 60 },
-  { id: 5, name: '同门切磋', desc: '切磋 1 次', target: 1, contribution: 10, sectExp: 0 },
+  { id: 2, name: '灵石捐献', desc: '捐献 100 灵石', target: 100, contribution: 10, sectExp: 200 },
+  { id: 3, name: '宗门签到', desc: '每日签到 1 次', target: 1, contribution: 10, sectExp: 150 },
+  { id: 4, name: '通天试炼', desc: '挑战 1 层通天塔', target: 1, contribution: 20, sectExp: 200 },
+  { id: 5, name: '装备淬炼', desc: '强化 1 次装备', target: 1, contribution: 10, sectExp: 150 },
+  { id: 6, name: '坊市采购', desc: '购买 1 次物品', target: 1, contribution: 10, sectExp: 150 },
+  { id: 7, name: '丹药服食', desc: '服用 1 颗丹药', target: 1, contribution: 10, sectExp: 150 },
+  { id: 8, name: '宝库抽取', desc: '抽取 1 次功法或丹药', target: 1, contribution: 10, sectExp: 150 },
+  { id: 9, name: '斩仙试炼', desc: '挑战斩仙台 1 次', target: 1, contribution: 15, sectExp: 180 },
 ];
 
 function todayStr(): string {
@@ -48,6 +49,30 @@ function weekStr(): string {
   const start = new Date(d);
   start.setDate(d.getDate() - d.getDay() + 1);
   return `${start.getFullYear()}-W${String(Math.ceil((start.getTime() - new Date(start.getFullYear(), 0, 1).getTime()) / 604800000)).padStart(2, '0')}`;
+}
+
+/** 每日从任务池中随机选5个，结果基于角色ID和日期确定（同角色同天结果一致） */
+function getDailyMissionIds(characterId: string): number[] {
+  const seed = todayStr() + characterId;
+  let hash = 0;
+  for (const c of seed) {
+    hash = ((hash << 5) - hash) + c.charCodeAt(0);
+    hash |= 0;
+  }
+  hash = Math.abs(hash);
+
+  const allIds = DAILY_MISSIONS.map(m => m.id);
+  const selected: number[] = [];
+  const remaining = [...allIds];
+
+  for (let i = 0; i < 5 && remaining.length > 0; i++) {
+    const idx = hash % remaining.length;
+    hash = (hash * 1103515245 + 12345) & 0x7fffffff;
+    selected.push(remaining[idx]);
+    remaining.splice(idx, 1);
+  }
+
+  return selected;
 }
 
 function canRealmAccess(realm: string, minRealm: string): boolean {
@@ -130,7 +155,7 @@ class SectService {
   }
 
   // ─── 宗门列表 ─────────────────────────────────────
-  async getSectList(page = 1, pageSize = 20, search = '') {
+  async getSectList(page = 1, pageSize = 20, search = ''): Promise<any> {
     const filter: any = {};
     if (search) filter.name = { $regex: search, $options: 'i' };
 
@@ -232,6 +257,16 @@ class SectService {
     });
     await Character.findByIdAndUpdate(characterId, { sectId: sect._id, sectLeaveAt: null });
     await this.addLog(sect._id, 'join', characterName, characterName, `${characterName} 加入了宗门`);
+
+    // 立即检查并授予宗门排行称号
+    await titleService.grantSectTitleBySect(characterId, sect._id);
+
+    // 成就追踪：加入宗门
+    try {
+      await achievementService.updateProgress(characterId.toString(), 'sect_join', 1);
+    } catch (e) {
+      console.error('[Achievement] Failed to update sect join:', e);
+    }
   }
 
   // ─── 审批入宗 ─────────────────────────────────────
@@ -351,7 +386,6 @@ class SectService {
       SectMember.deleteMany({ sectId }),
       SectLog.deleteMany({ sectId }),
       SectMission.deleteMany({ sectId }),
-      SectBeast.deleteMany({ sectId }),
       Sect.findByIdAndDelete(sectId),
     ]);
 
@@ -468,14 +502,14 @@ class SectService {
     const sect = await Sect.findById(sectId);
     if (!sect) throw new AppError(9002, '宗门不存在');
 
-    const validFacilities = ['spiritualVein', 'guardianArray', 'scripturePavilion'];
+    const validFacilities = ['spiritualVein'];
     if (!validFacilities.includes(facility)) throw new AppError(1005, '无效的设施');
 
     const currentLevel = sect.facilities[facility as keyof typeof sect.facilities] as number;
     if (currentLevel >= 10) throw new AppError(9003, '设施已达最大等级');
     if (currentLevel >= sect.level) throw new AppError(9005, '宗门等级不足，无法继续升级设施');
 
-    const cost = currentLevel * 5000 + 5000; // Simple cost formula
+    const cost = currentLevel * 5000 + 5000;
     if (sect.spiritStones < cost) throw new AppError(9005, `需要 ${cost} 灵石`);
 
     await Sect.findByIdAndUpdate(sectId, {
@@ -484,8 +518,6 @@ class SectService {
 
     const facilityNames: Record<string, string> = {
       spiritualVein: '灵脉',
-      guardianArray: '护山大阵',
-      scripturePavilion: '藏经阁',
     };
     await this.addLog(sectId, 'facilityUpgrade', operatorName, '',
       `${operatorName} 将${facilityNames[facility] || facility}升级到 ${currentLevel + 1} 级`);
@@ -505,20 +537,32 @@ class SectService {
 
     const contribution = Math.floor(amount);
 
-    await Promise.all([
-      Character.findByIdAndUpdate(characterId, { $inc: { spiritStones: -amount } }),
-      Sect.findByIdAndUpdate(sectId, { $inc: { spiritStones: amount } }),
-      SectMember.findByIdAndUpdate(member._id, {
-        $inc: { contribution, weekContribution: contribution },
-        lastActiveAt: new Date(),
-      }),
-    ]);
+    // Deduct character stones first (with balance check), then credit sect
+    const deducted = await Character.findOneAndUpdate(
+      { _id: characterId, spiritStones: { $gte: amount } },
+      { $inc: { spiritStones: -amount } },
+      { new: true }
+    );
+    if (!deducted) throw new AppError(9014, '灵石不足');
+
+    await Sect.findByIdAndUpdate(sectId, { $inc: { spiritStones: amount } });
+    await SectMember.findByIdAndUpdate(member._id, {
+      $inc: { contribution, weekContribution: contribution },
+      lastActiveAt: new Date(),
+    });
 
     await this.addLog(sectId, 'donate', characterName, '',
       `${characterName} 捐献了 ${amount} 灵石，获得 ${contribution} 贡献`);
 
     // 更新每日任务#2（灵石捐献）进度
     await this.updateMissionProgress(characterId, 'daily', 2, amount);
+
+    // 成就追踪：宗门贡献
+    try {
+      await achievementService.updateProgress(characterId.toString(), 'sect_contribute', contribution);
+    } catch (e) {
+      console.error('[Achievement] Failed to update sect contribute:', e);
+    }
 
     return { contribution, spiritStonesAdded: amount };
   }
@@ -556,6 +600,9 @@ class SectService {
       lastActiveAt: new Date(),
     });
 
+    // 宗门每日任务#3：宗门签到
+    await this.updateMissionProgress(characterId, 'daily', 3, 1);
+
     return { contribution: 5, reward };
   }
 
@@ -570,12 +617,15 @@ class SectService {
     await this.requireMember(characterId);
     const today = todayStr();
 
+    const selectedIds = getDailyMissionIds(characterId.toString());
+    const selectedConfigs = DAILY_MISSIONS.filter(cfg => selectedIds.includes(cfg.id));
+
     const existingMissions = await SectMission.find({
       sectId, characterId,
       type: 'daily', refreshDate: today,
     }).lean();
 
-    const dailyMissions = DAILY_MISSIONS.map(cfg => {
+    const dailyMissions = selectedConfigs.map(cfg => {
       const existing = existingMissions.find(m => m.missionId === cfg.id);
       return {
         ...cfg,
@@ -585,9 +635,9 @@ class SectService {
       };
     });
 
-    // Auto-create missions that don't exist yet
+    // Auto-create selected missions that don't exist yet
     const toCreate: any[] = [];
-    for (const cfg of DAILY_MISSIONS) {
+    for (const cfg of selectedConfigs) {
       if (!existingMissions.find(m => m.missionId === cfg.id)) {
         toCreate.push({ sectId, characterId, type: 'daily', missionId: cfg.id, refreshDate: today, target: cfg.target, progress: 0, claimed: false });
       }
@@ -603,6 +653,12 @@ class SectService {
 
     const cfg = DAILY_MISSIONS.find(c => c.id === missionId);
     if (!cfg) throw new AppError(4001, '任务配置不存在');
+
+    // 检查该任务是否为今日选中的任务
+    const selectedIds = getDailyMissionIds(characterId.toString());
+    if (!selectedIds.includes(missionId)) {
+      throw new AppError(4001, '今日未刷新该任务');
+    }
 
     const mission = await SectMission.findOne({ sectId, characterId, type: 'daily', missionId, refreshDate });
     if (!mission) throw new AppError(4001, '任务不存在');
@@ -725,148 +781,6 @@ class SectService {
     return { message: '投票成功' };
   }
 
-  // ─── 妖兽系统 ─────────────────────────────────────
-  async getOrGenerateBeast(characterId: mongoose.Types.ObjectId, sectId: mongoose.Types.ObjectId) {
-    await this.requireMember(characterId);
-    const week = weekStr();
-
-    let beast = await SectBeast.findOne({ sectId, weekId: week });
-    if (!beast) {
-      // Generate new beast
-      const memberCount = await SectMember.countDocuments({ sectId });
-      const totalPower = await Character.aggregate([
-        { $match: { sectId } },
-        { $group: { _id: null, total: { $sum: '$totalPower' } } },
-      ]);
-      const power = totalPower[0]?.total || 10000;
-      const hp = Math.max(50000, Math.floor(power * 2 + memberCount * 1000));
-      const names = ['远古凶蟒', '噬天鹏', '九尾灵狐', '玄冥龟', '赤炎麒麟', '幽冥狼王', '碧眼金蟾', '太阴玉兔'];
-      const name = names[randomInt(0, names.length - 1)];
-
-      beast = await SectBeast.create({
-        sectId, weekId: week, name,
-        maxHp: hp, currentHp: hp, isDefeated: false,
-        challenges: [],
-      });
-    }
-
-    // Get player's damage this week
-    const myChallenge = beast.challenges.find(
-      c => c.characterId.toString() === characterId.toString()
-    );
-
-    return {
-      name: beast.name,
-      maxHp: beast.maxHp,
-      currentHp: beast.currentHp,
-      isDefeated: beast.isDefeated,
-      myDamage: myChallenge?.damage || 0,
-    };
-  }
-
-  async challengeBeast(characterId: mongoose.Types.ObjectId, sectId: mongoose.Types.ObjectId, characterPower: number) {
-    const member = await this.requireMember(characterId);
-    const week = weekStr();
-
-    let beast = await SectBeast.findOne({ sectId, weekId: week });
-    if (!beast) throw new AppError(4001, '本周妖兽尚未生成');
-
-    // Check daily attempt (once per day)
-    const today = todayStr();
-    const todayChallenges = beast.challenges.filter(
-      c => c.characterId.toString() === characterId.toString() &&
-        new Date(c.challengeDate).toISOString().slice(0, 10) === today
-    );
-    if (todayChallenges.length > 0) throw new AppError(4001, '今日已挑战过妖兽');
-
-    // Weekly free limit: 3
-    const weekChallenges = beast.challenges.filter(
-      c => c.characterId.toString() === characterId.toString()
-    );
-    if (weekChallenges.length >= 3) throw new AppError(4001, '本周免费挑战次数已用完');
-
-    // Calculate damage (10-30% of power, randomized)
-    const baseDmg = Math.floor(characterPower * (0.1 + Math.random() * 0.2));
-    const damage = Math.min(baseDmg, beast.currentHp);
-
-    const challengeEntry = {
-      characterId,
-      damage,
-      challengeDate: new Date(),
-    };
-
-    await SectBeast.findOneAndUpdate(
-      { sectId, weekId: week },
-      {
-        $inc: { currentHp: -damage },
-        $push: { challenges: challengeEntry },
-      },
-    );
-
-    // Check if defeated
-    const newCurrentHp = beast.currentHp - damage;
-    if (newCurrentHp <= 0) {
-      await SectBeast.findOneAndUpdate(
-        { sectId, weekId: week },
-        { isDefeated: true, currentHp: 0 },
-      );
-    }
-
-    return { damage, isDefeated: newCurrentHp <= 0, remainingHp: Math.max(0, newCurrentHp) };
-  }
-
-  async getBeastRankings(characterId: mongoose.Types.ObjectId, sectId: mongoose.Types.ObjectId) {
-    await this.requireMember(characterId);
-    const week = weekStr();
-    const beast = await SectBeast.findOne({ sectId, weekId: week });
-    if (!beast) return { rankings: [] };
-
-    const rankings = beast.challenges
-      .reduce((acc: any[], c) => {
-        const existing = acc.find(a => a.characterId === c.characterId.toString());
-        if (existing) {
-          existing.damage += c.damage;
-        } else {
-          acc.push({ characterId: c.characterId.toString(), damage: c.damage });
-        }
-        return acc;
-      }, [])
-      .sort((a: any, b: any) => b.damage - a.damage)
-      .slice(0, 10);
-
-    // Fill names
-    const charIds = rankings.map((r: any) => r.characterId);
-    const chars = await Character.find({ _id: { $in: charIds } }).select('name').lean();
-    const charMap = new Map(chars.map(c => [c._id.toString(), c.name]));
-    const rankingsWithName = rankings.map((r: any, idx: number) => ({
-      rank: idx + 1,
-      characterId: r.characterId,
-      name: charMap.get(r.characterId) || '未知',
-      damage: r.damage,
-    }));
-
-    const myRank = rankings.findIndex((r: any) => r.characterId === characterId.toString());
-
-    return { rankings: rankingsWithName, myRank: myRank >= 0 ? myRank + 1 : null };
-  }
-
-  // ─── 宗门战 ─────────────────────────────────────
-  // Simplified Phase 1: signup + status + leaderboard only
-  async signupWar(operatorId: mongoose.Types.ObjectId, sectId: mongoose.Types.ObjectId, operatorName: string) {
-    await this.requireRole(sectId, operatorId, 'elder');
-    const sect = await Sect.findById(sectId);
-    if (!sect) throw new AppError(9002, '宗门不存在');
-    if (sect.level < 3) throw new AppError(4001, '宗门等级不足，需要3级');
-
-    // Placeholder - actual war logic in Phase 2
-    return { signedUp: true, message: '报名成功，等待周六匹配' };
-  }
-
-  async getWarStatus(characterId: mongoose.Types.ObjectId, sectId: mongoose.Types.ObjectId) {
-    await this.requireMember(characterId);
-    return { status: 'idle', message: '暂无进行中的宗门战' };
-  }
-
   async getPrestigeLeaderboard() {
     const sects = await Sect.find({}).sort({ prestige: -1 }).limit(50).lean();
     const leaderIds = sects.map(s => s.leaderId);
@@ -882,6 +796,57 @@ class SectService {
     }));
   }
 
+  // ─── 宗门商店 ─────────────────────────────────────
+  private getShopItems() {
+    return [
+      { id: 1, name: '灵泉', description: '浇灌后缩减灵田草药生长时间10分钟', cost: 200, minSectLevel: 1 },
+      { id: 2, name: '异火', description: '释放后缩减丹药炼制时间5分钟', cost: 300, minSectLevel: 1 },
+    ];
+  }
+
+  async getShopList(characterId: mongoose.Types.ObjectId, sectId: mongoose.Types.ObjectId) {
+    await this.requireMember(characterId);
+    const sect = await Sect.findById(sectId);
+    if (!sect) throw new AppError(9002, '宗门不存在');
+
+    const items = this.getShopItems().filter(i => i.minSectLevel <= sect.level);
+    return { items };
+  }
+
+  async buyShopItem(characterId: mongoose.Types.ObjectId, sectId: mongoose.Types.ObjectId, itemId: number, characterName: string) {
+    const member = await this.requireMember(characterId);
+    if (member.sectId.toString() !== sectId.toString()) throw new AppError(9009, '未加入宗门');
+
+    const sect = await Sect.findById(sectId);
+    if (!sect) throw new AppError(9002, '宗门不存在');
+
+    const items = this.getShopItems();
+    const item = items.find(i => i.id === itemId);
+    if (!item) throw new AppError(1005, '商品不存在');
+    if (sect.level < item.minSectLevel) throw new AppError(9003, '宗门等级不足');
+
+    if (member.contribution < item.cost) throw new AppError(4001, `贡献不足，需要 ${item.cost} 贡献`);
+
+    // 扣除贡献，发放物品到 pillInventory
+    const char = await Character.findById(characterId);
+    if (!char) throw new AppError(2004, '角色不存在');
+
+    const cur = char.pillInventory?.get(item.name) || 0;
+    if (!char.pillInventory) char.pillInventory = new Map();
+    char.pillInventory.set(item.name, cur + 1);
+    char.markModified('pillInventory');
+
+    await Promise.all([
+      char.save(),
+      SectMember.findByIdAndUpdate(member._id, { $inc: { contribution: -item.cost } }),
+    ]);
+
+    await this.addLog(sectId, 'shop', characterName, item.name,
+      `${characterName} 在宗门商店购买了 ${item.name}，消耗 ${item.cost} 贡献`);
+
+    return { itemName: item.name, cost: item.cost, remainingContribution: (member.contribution - item.cost) };
+  }
+
   // ─── 灵脉加成 ─────────────────────────────────────
   async getCultivationBonus(characterId: mongoose.Types.ObjectId): Promise<number> {
     const member = await SectMember.findOne({ characterId });
@@ -889,128 +854,6 @@ class SectService {
     const sect = await Sect.findById(member.sectId);
     if (!sect) return 0;
     return sect.facilities.spiritualVein * 0.1;
-  }
-
-  // ─── 藏经阁 ─────────────────────────────────────
-  async exchangeSkill(characterId: mongoose.Types.ObjectId, sectId: mongoose.Types.ObjectId, contributionAmount: number) {
-    const member = await this.requireMember(characterId);
-    const sect = await Sect.findById(sectId);
-    if (!sect) throw new AppError(9002, '宗门不存在');
-
-    if (member.contribution < contributionAmount) throw new AppError(4001, '贡献不足');
-
-    const pavilionLevel = sect.facilities.scripturePavilion;
-    let maxRarity: number;
-    if (pavilionLevel >= 9) maxRarity = 6;
-    else if (pavilionLevel >= 7) maxRarity = 5;
-    else if (pavilionLevel >= 5) maxRarity = 4;
-    else if (pavilionLevel >= 3) maxRarity = 3;
-    else maxRarity = 2;
-
-    const weights: Record<string, number> = { '1': 0.1, '2': 0.2, '3': 0.35, '4': 0.2, '5': 0.1, '6': 0.05 };
-    const filtered: Record<string, number> = {};
-    for (let i = 1; i <= maxRarity; i++) filtered[String(i)] = weights[String(i)];
-    const rarityIndex = parseInt(weightedRandom(filtered));
-    const rarityNames = ['', '绿色', '蓝色', '紫色', '金色', '红色', '彩色'];
-    const rarity = rarityNames[rarityIndex] || '绿色';
-
-    const allSkillNames = Object.keys(ALL_SKILLS);
-    const skillName = allSkillNames[randomInt(0, allSkillNames.length - 1)];
-    const skillId = allSkillNames.indexOf(skillName) + 1;
-
-    await Skill.create({
-      characterId,
-      skillId,
-      skillName,
-      rarity,
-      quantity: 1,
-    });
-
-    await SectMember.findByIdAndUpdate(member._id, { $inc: { contribution: -contributionAmount } });
-
-    return { skillName, rarity, cost: contributionAmount };
-  }
-
-  async meditate(characterId: mongoose.Types.ObjectId, sectId: mongoose.Types.ObjectId) {
-    const member = await this.requireMember(characterId);
-    if (member.contribution < 50) throw new AppError(4001, '贡献不足，需要50贡献');
-
-    const buffs = [
-      { type: 'attack', label: '攻击+5%', effect: { attackPercent: 5 } },
-      { type: 'defense', label: '防御+5%', effect: { defensePercent: 5 } },
-      { type: 'exp', label: '经验+10%', effect: { expPercent: 10 } },
-    ];
-    const buff = buffs[randomInt(0, buffs.length - 1)];
-
-    await SectMember.findByIdAndUpdate(member._id, { $inc: { contribution: -50 } });
-
-    // Apply buff to character's pillBuffs
-    const expiresAt = new Date(Date.now() + 3600000);
-    await Character.findByIdAndUpdate(characterId, {
-      $push: {
-        pillBuffs: {
-          pillId: `sect_meditate_${Date.now()}`,
-          name: `藏经阁参悟·${buff.label}`,
-          type: 'sect_meditate',
-          effect: buff.effect,
-          expiresAt,
-        },
-      },
-    });
-
-    return { buff: buff.label, duration: '1小时', expiresAt };
-  }
-
-  // ─── 藏经阁抽取（贡献抽奖）────────────────────────
-  async sutraDraw(characterId: mongoose.Types.ObjectId, sectId: mongoose.Types.ObjectId) {
-    const member = await this.requireMember(characterId);
-    const sect = await Sect.findById(sectId);
-    if (!sect) throw new AppError(9002, '宗门不存在');
-
-    const cost = 100;
-    if (member.contribution < cost) throw new AppError(4001, `贡献不足，需要${cost}贡献`);
-
-    const pavilionLevel = sect.facilities.scripturePavilion;
-    let maxRarity: number;
-    if (pavilionLevel >= 9) maxRarity = 6;
-    else if (pavilionLevel >= 7) maxRarity = 5;
-    else if (pavilionLevel >= 5) maxRarity = 4;
-    else if (pavilionLevel >= 3) maxRarity = 3;
-    else maxRarity = 2;
-
-    const isSkill = Math.random() < 0.5;
-    let reward: { type: string; name: string; rarity?: string; description?: string };
-
-    if (isSkill) {
-      // Draw a skill
-      const weights: Record<string, number> = { '1': 0.1, '2': 0.2, '3': 0.35, '4': 0.2, '5': 0.1, '6': 0.05 };
-      const filtered: Record<string, number> = {};
-      for (let i = 1; i <= maxRarity; i++) filtered[String(i)] = weights[String(i)];
-      const rarityIndex = parseInt(weightedRandom(filtered));
-      const rarityNames = ['', '绿色', '蓝色', '紫色', '金色', '红色', '彩色'];
-      const rarity = rarityNames[rarityIndex] || '绿色';
-
-      const allSkillNames = Object.keys(ALL_SKILLS);
-      const skillName = allSkillNames[randomInt(0, allSkillNames.length - 1)];
-      const skillId = allSkillNames.indexOf(skillName) + 1;
-
-      await Skill.create({ characterId, skillId, skillName, rarity, quantity: 1 });
-      reward = { type: 'skill', name: skillName, rarity };
-    } else {
-      // Draw a pill
-      const pillNames = Object.keys(PILL_CONFIG);
-      const pillName = pillNames[randomInt(0, pillNames.length - 1)];
-      const pill = PILL_CONFIG[pillName];
-
-      await Character.findByIdAndUpdate(characterId, {
-        $inc: { [`pillInventory.${pillName}`]: 1 },
-      });
-      reward = { type: 'pill', name: pillName, description: pill.description };
-    }
-
-    await SectMember.findByIdAndUpdate(member._id, { $inc: { contribution: -cost } });
-
-    return { reward, cost };
   }
 
   // ─── 获取玩家宗门信息（轻量，用于前端判断）────────────

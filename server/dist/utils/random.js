@@ -9,13 +9,13 @@ exports.randomInt = randomInt;
 exports.randomAffixValue = randomAffixValue;
 /**
  * Calculate actual damage using the game formula:
- * Physical damage = attackDamage × (100 / (100 + targetDefense))
- * Skill damage = skillDamage × skillMultiplier × (100 / (100 + targetDefense))
+ * Physical damage = attackDamage × (300 / (300 + targetDefense))
+ * Skill damage = skillDamage × skillMultiplier × (300 / (300 + targetDefense))
  * Crit damage = damage × critDamageMultiplier
  */
 function calculateDamage(attackerAttack, targetDefense, skillMultiplier = 1.0, isCrit = false, critDamage = 1.5) {
     const baseDamage = attackerAttack * skillMultiplier;
-    const actualDamage = baseDamage * (100 / (100 + targetDefense));
+    const actualDamage = baseDamage * (300 / (300 + targetDefense));
     if (isCrit) {
         return { damage: Math.max(1, Math.floor(actualDamage * critDamage)), isCrit: true };
     }

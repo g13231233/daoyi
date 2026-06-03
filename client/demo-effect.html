@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>鎏金御光 · 特效演示</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #0a0a0f;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-family: "Noto Serif SC", "Source Han Serif SC", serif;
+      padding: 40px 20px;
+    }
+
+    .demo-title {
+      color: #7c7974;
+      font-size: 12px;
+      letter-spacing: 0.3em;
+      margin-bottom: 60px;
+      text-transform: uppercase;
+    }
+
+    .demo-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 60px;
+      align-items: center;
+      width: 100%;
+      max-width: 600px;
+    }
+
+    .demo-item {
+      text-align: center;
+      width: 100%;
+    }
+
+    .demo-label {
+      color: #565350;
+      font-size: 11px;
+      letter-spacing: 0.15em;
+      margin-bottom: 16px;
+    }
+
+    .demo-name {
+      font-size: 36px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      padding: 16px 24px;
+    }
+
+    .demo-name--plain {
+      color: #d4a574;
+    }
+
+    /* ===== 鎏金御光 完整特效 ===== */
+    .demo-name--imperial-gold {
+      color: transparent !important;
+      background: linear-gradient(
+        135deg,
+        #8a6d2b 0%,
+        #c49b3f 20%,
+        #e8c45a 35%,
+        #f7e08a 50%,
+        #e8c45a 65%,
+        #c49b3f 80%,
+        #8a6d2b 100%
+      );
+      background-size: 300% 300%;
+      background-clip: text;
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      animation: gold-royal 5s ease-in-out infinite;
+      filter:
+        drop-shadow(0 0 6px rgba(196, 155, 63, 0.5))
+        drop-shadow(0 0 20px rgba(196, 155, 63, 0.25))
+        drop-shadow(0 0 50px rgba(196, 155, 63, 0.1));
+      position: relative;
+      display: inline-block;
+      white-space: nowrap;
+    }
+
+    .demo-name--imperial-gold::before {
+      content: '';
+      position: absolute;
+      inset: -14px -28px;
+      background: radial-gradient(
+        ellipse at 50% 50%,
+        rgba(232, 196, 90, 0.08) 0%,
+        rgba(196, 155, 63, 0.04) 40%,
+        transparent 70%
+      );
+      border-radius: 50%;
+      animation: imperial-aura 4s ease-in-out infinite;
+      pointer-events: none;
+    }
+
+    .demo-name--imperial-gold::after {
+      content: '';
+      position: absolute;
+      top: -2px;
+      left: -15%;
+      width: 130%;
+      height: 1.5px;
+      background: linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(232, 196, 90, 0.1) 15%,
+        rgba(247, 224, 138, 0.25) 35%,
+        rgba(255, 240, 180, 0.35) 50%,
+        rgba(247, 224, 138, 0.25) 65%,
+        rgba(232, 196, 90, 0.1) 85%,
+        transparent 100%
+      );
+      border-radius: 1px;
+      animation: gold-thread 4s ease-in-out infinite;
+      pointer-events: none;
+    }
+
+    .demo-sparkles {
+      position: absolute;
+      inset: -30px -50px;
+      pointer-events: none;
+      overflow: visible;
+    }
+
+    .demo-sparkle {
+      position: absolute;
+      width: 3px;
+      height: 3px;
+      border-radius: 50%;
+      background: rgba(247, 224, 138, 0.8);
+      box-shadow: 0 0 5px rgba(247, 224, 138, 0.6);
+      animation: sparkle-rise 3.5s ease-in-out infinite;
+    }
+    .demo-sparkle:nth-child(1)  { left: 5%;  animation-delay: 0s; }
+    .demo-sparkle:nth-child(2)  { left: 18%; animation-delay: 0.5s; }
+    .demo-sparkle:nth-child(3)  { left: 30%; animation-delay: 1.0s; }
+    .demo-sparkle:nth-child(4)  { left: 42%; animation-delay: 0.3s; }
+    .demo-sparkle:nth-child(5)  { left: 55%; animation-delay: 0.8s; }
+    .demo-sparkle:nth-child(6)  { left: 68%; animation-delay: 1.3s; }
+    .demo-sparkle:nth-child(7)  { left: 78%; animation-delay: 0.6s; }
+    .demo-sparkle:nth-child(8)  { left: 88%; animation-delay: 1.1s; }
+    .demo-sparkle:nth-child(9)  { left: 14%; animation-delay: 0.7s; }
+    .demo-sparkle:nth-child(10) { left: 48%; animation-delay: 1.5s; }
+    .demo-sparkle:nth-child(11) { left: 72%; animation-delay: 0.2s; }
+    .demo-sparkle:nth-child(12) { left: 95%; animation-delay: 0.9s; }
+
+    .demo-glow {
+      display: block;
+      position: absolute;
+      bottom: -2px;
+      left: -10%;
+      width: 120%;
+      height: 1px;
+      background: linear-gradient(90deg,
+        transparent 0%,
+        rgba(196, 155, 63, 0.05) 25%,
+        rgba(232, 196, 90, 0.1) 50%,
+        rgba(196, 155, 63, 0.05) 75%,
+        transparent 100%
+      );
+      border-radius: 1px;
+      animation: gold-bottom 5s ease-in-out infinite alternate;
+      pointer-events: none;
+    }
+
+    @keyframes gold-royal {
+      0%, 100% { background-position: 0% 50%; }
+      50% { background-position: 100% 50%; }
+    }
+    @keyframes imperial-aura {
+      0%, 100% { opacity: 0.2; transform: scale(1); }
+      50% { opacity: 0.6; transform: scale(1.06); }
+    }
+    @keyframes gold-thread {
+      0%, 100% { opacity: 0.1; transform: translateX(-8%); }
+      50% { opacity: 0.6; transform: translateX(8%); }
+    }
+    @keyframes gold-bottom {
+      0% { opacity: 0.1; transform: translateX(-5%); }
+      100% { opacity: 0.4; transform: translateX(5%); }
+    }
+    @keyframes sparkle-rise {
+      0% { transform: translateY(0) scale(0); opacity: 0; }
+      15% { opacity: 1; transform: translateY(-4px) scale(1); }
+      70% { opacity: 0.4; transform: translateY(-20px) scale(0.6); }
+      100% { transform: translateY(-30px) scale(0); opacity: 0; }
+    }
+
+    /* Description section */
+    .demo-desc {
+      margin-top: 60px;
+      color: #565350;
+      font-size: 13px;
+      text-align: center;
+      line-height: 2;
+    }
+    .demo-desc span {
+      color: #7c7974;
+    }
+  </style>
+</head>
+<body>
+  <div class="demo-title">✦ 鎏金御光 · 名字特效演示 ✦</div>
+
+  <div class="demo-grid">
+    <!-- 对比：普通颜色 -->
+    <div class="demo-item">
+      <div class="demo-label">— 无特效（普通金色） —</div>
+      <div class="demo-name demo-name--plain">道玄真人</div>
+    </div>
+
+    <!-- 鎏金御光 完整特效 -->
+    <div class="demo-item">
+      <div class="demo-label">— 月卡专属 · 鎏金御光 —</div>
+      <div class="demo-name demo-name--imperial-gold">
+        道玄真人
+        <span class="demo-sparkles">
+          <span class="demo-sparkle"></span>
+          <span class="demo-sparkle"></span>
+          <span class="demo-sparkle"></span>
+          <span class="demo-sparkle"></span>
+          <span class="demo-sparkle"></span>
+          <span class="demo-sparkle"></span>
+          <span class="demo-sparkle"></span>
+          <span class="demo-sparkle"></span>
+          <span class="demo-sparkle"></span>
+          <span class="demo-sparkle"></span>
+          <span class="demo-sparkle"></span>
+          <span class="demo-sparkle"></span>
+        </span>
+        <span class="demo-glow"></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="demo-desc">
+    渐变金辉 · 三层光晕 · 顶部金丝流光 · 12枚灵气粒子<br>
+    <span>暗金 → 灿金 → 耀白 → 回环渐变 · 5秒呼吸动画</span>
+  </div>
+</body>
+</html>

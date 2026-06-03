@@ -101,6 +101,24 @@ export declare class TitleService {
         removedCount: number;
         remindedCount: number;
     }>;
+    /**
+     * 检查宗门等级排行前三，授予相应称号
+     * 第1名 → 天下第一宗（sect_champion）
+     * 第2名 → 威震四方（sect_top3）
+     * 第3名 → 名动一方（sect_top10）
+     * 每日定时运行，自动清理排名下降者的称号
+     */
+    checkSectLevelTitles(): Promise<{
+        granted: {
+            sectName: string;
+            rank: number;
+        }[];
+        removedCount: number;
+    }>;
+    /**
+     * 玩家加入宗门时，立即检查并授予对应排行称号
+     */
+    grantSectTitleBySect(characterId: mongoose.Types.ObjectId, sectId: mongoose.Types.ObjectId): Promise<void>;
 }
 export declare const titleService: TitleService;
 //# sourceMappingURL=TitleService.d.ts.map

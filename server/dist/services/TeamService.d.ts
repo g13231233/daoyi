@@ -9,7 +9,7 @@ export declare class TeamService {
         mapName: string;
         leaderId: string;
         memberCount: number;
-        status: "fighting" | "recruiting" | "finished";
+        status: "recruiting" | "fighting" | "finished";
     }>;
     /**
      * Get team info
@@ -30,7 +30,7 @@ export declare class TeamService {
             maxHp: any;
             isLeader: boolean;
         }[];
-        status: "fighting" | "recruiting" | "finished";
+        status: "recruiting" | "fighting" | "finished";
     }>;
     /**
      * Join a team
@@ -89,7 +89,7 @@ export declare class TeamService {
             maxHp: any;
             isLeader: boolean;
         }[];
-        status: "fighting" | "recruiting" | "finished";
+        status: "recruiting" | "fighting" | "finished";
     } | null>;
     /**
      * List all recruiting teams for a map

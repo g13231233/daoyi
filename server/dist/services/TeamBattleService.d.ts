@@ -27,6 +27,7 @@ interface TeamBattleRoom {
     targetMonsterId: number | null;
     finished: boolean;
     victory: boolean;
+    battleStartTime?: number;
     battleEndData?: any;
 }
 export declare class TeamBattleService {
@@ -49,6 +50,8 @@ export declare class TeamBattleService {
             shield: number;
             burnRemaining: number;
             healBlocked: boolean;
+            debuffRemaining: number;
+            hotRemaining: number;
         }[];
         members: {
             index: number;
@@ -62,7 +65,9 @@ export declare class TeamBattleService {
             critRate: number;
             shield: number;
             monsterBurnRemaining: number;
+            monsterDebuffRemaining: number;
             healBlocked: boolean;
+            hotRemaining: number;
             isAlive: boolean;
             lastSkillUsed: string | null;
             skills: {
@@ -71,7 +76,7 @@ export declare class TeamBattleService {
                 rarity: string;
                 cooldown: number;
                 remainingCooldown: number;
-                type: "passive" | "active";
+                type: "active" | "passive";
             }[];
             passiveSkills: {
                 name: string;
@@ -146,6 +151,8 @@ export declare class TeamBattleService {
         shield: number;
         burnRemaining: number;
         healBlocked: boolean;
+        debuffRemaining: number;
+        hotRemaining: number;
     }[];
     serializeMembers(members: TeamMemberBattleState[]): {
         index: number;
@@ -159,7 +166,9 @@ export declare class TeamBattleService {
         critRate: number;
         shield: number;
         monsterBurnRemaining: number;
+        monsterDebuffRemaining: number;
         healBlocked: boolean;
+        hotRemaining: number;
         isAlive: boolean;
         lastSkillUsed: string | null;
         skills: {
@@ -168,7 +177,7 @@ export declare class TeamBattleService {
             rarity: string;
             cooldown: number;
             remainingCooldown: number;
-            type: "passive" | "active";
+            type: "active" | "passive";
         }[];
         passiveSkills: {
             name: string;

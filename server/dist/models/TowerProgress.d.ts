@@ -9,6 +9,10 @@ export interface ITowerProgress extends Document {
         monsterPassives: string[];
         monsterName: string;
         monsterRarity: string;
+        monsterActiveSkill?: {
+            name: string;
+            rarity: string;
+        };
     }>;
 }
 export declare const TowerProgress: mongoose.Model<ITowerProgress, {}, {}, {}, mongoose.Document<unknown, {}, ITowerProgress, {}, {}> & ITowerProgress & Required<{

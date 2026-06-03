@@ -7,6 +7,14 @@ export function connectSocket(token: string): Socket {
     return socket
   }
 
+  // 清除旧连接的监听器，防止堆积
+  if (socket) {
+    socket.off('connect')
+    socket.off('disconnect')
+    socket.off('connect_error')
+    socket.disconnect()
+  }
+
   socket = io('/', {
     auth: { token },
     reconnection: true,

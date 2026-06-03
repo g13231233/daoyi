@@ -1,9 +1,12 @@
 import { PASSIVE_SKILLS, ACTIVE_SKILLS } from '../types/game';
+import { Equipment, Skill } from '../models';
+import { AppError } from '../middleware';
 import type {
   PlayerBattleState, MonsterState, MonsterPassiveState,
   SkillState, DamageNumber,
 } from './BattleShared';
 import { processTick, buildPlayerState } from './BattleShared';
+import { achievementService } from './AchievementService';
 
 // ── World Boss Name Pool ──
 const BOSS_NAMES = [
@@ -23,18 +26,23 @@ interface BossTier {
   critRateRange: [number, number];
   critDmgRange: [number, number];
   dodgeRange: [number, number];
+  hitRange?: [number, number];
+  blockRange?: [number, number];
+  thornsRange?: [number, number];
+  lifeStealRange?: [number, number];
+  penetrateRange?: [number, number];
   expReward: number;
   stoneReward: number;
 }
 
 const BOSS_TIERS: BossTier[] = [
-  { name: '灵阶', minRealm: '练气', hpRange: [15000, 25000], attackRange: [80, 150], skillRange: [60, 120], defenseRange: [40, 80], speedRange: [0.5, 1.0], critRateRange: [0.05, 0.12], critDmgRange: [1.5, 1.8], dodgeRange: [0.03, 0.08], expReward: 2000, stoneReward: 500 },
-  { name: '玄阶', minRealm: '筑基', hpRange: [30000, 50000], attackRange: [150, 280], skillRange: [120, 220], defenseRange: [80, 150], speedRange: [0.6, 1.1], critRateRange: [0.08, 0.15], critDmgRange: [1.6, 1.9], dodgeRange: [0.04, 0.10], expReward: 5000, stoneReward: 1200 },
-  { name: '地阶', minRealm: '金丹', hpRange: [60000, 100000], attackRange: [280, 500], skillRange: [220, 400], defenseRange: [150, 280], speedRange: [0.7, 1.2], critRateRange: [0.10, 0.18], critDmgRange: [1.7, 2.0], dodgeRange: [0.05, 0.12], expReward: 12000, stoneReward: 3000 },
-  { name: '天阶', minRealm: '元婴', hpRange: [120000, 200000], attackRange: [500, 900], skillRange: [400, 700], defenseRange: [280, 500], speedRange: [0.8, 1.4], critRateRange: [0.12, 0.22], critDmgRange: [1.8, 2.1], dodgeRange: [0.06, 0.14], expReward: 25000, stoneReward: 6000 },
-  { name: '仙阶', minRealm: '化神', hpRange: [250000, 400000], attackRange: [900, 1600], skillRange: [700, 1300], defenseRange: [500, 900], speedRange: [1.0, 1.6], critRateRange: [0.15, 0.28], critDmgRange: [1.9, 2.2], dodgeRange: [0.08, 0.16], expReward: 50000, stoneReward: 12000 },
-  { name: '圣阶', minRealm: '炼虚', hpRange: [500000, 800000], attackRange: [1600, 2800], skillRange: [1300, 2200], defenseRange: [900, 1600], speedRange: [1.1, 1.8], critRateRange: [0.18, 0.32], critDmgRange: [2.0, 2.3], dodgeRange: [0.10, 0.20], expReward: 100000, stoneReward: 25000 },
-  { name: '神阶', minRealm: '合体', hpRange: [1000000, 1500000], attackRange: [2800, 5000], skillRange: [2200, 4000], defenseRange: [1600, 2800], speedRange: [1.2, 2.0], critRateRange: [0.20, 0.35], critDmgRange: [2.1, 2.5], dodgeRange: [0.12, 0.22], expReward: 200000, stoneReward: 50000 },
+  { name: '灵阶', minRealm: '练气', hpRange: [15000, 25000], attackRange: [80, 150], skillRange: [60, 120], defenseRange: [40, 80], speedRange: [0.5, 1.0], critRateRange: [0.05, 0.12], critDmgRange: [1.5, 1.8], dodgeRange: [0.03, 0.08], hitRange: [0.02, 0.05], expReward: 2000, stoneReward: 500 },
+  { name: '玄阶', minRealm: '筑基', hpRange: [30000, 50000], attackRange: [150, 280], skillRange: [120, 220], defenseRange: [80, 150], speedRange: [0.6, 1.1], critRateRange: [0.08, 0.15], critDmgRange: [1.6, 1.9], dodgeRange: [0.04, 0.10], hitRange: [0.03, 0.06], blockRange: [0.01, 0.03], thornsRange: [0, 0.02], lifeStealRange: [0.01, 0.02], penetrateRange: [0.01, 0.03], expReward: 5000, stoneReward: 1200 },
+  { name: '地阶', minRealm: '金丹', hpRange: [60000, 100000], attackRange: [280, 500], skillRange: [220, 400], defenseRange: [150, 280], speedRange: [0.7, 1.2], critRateRange: [0.10, 0.18], critDmgRange: [1.7, 2.0], dodgeRange: [0.05, 0.12], hitRange: [0.04, 0.08], blockRange: [0.02, 0.04], thornsRange: [0.01, 0.03], lifeStealRange: [0.01, 0.03], penetrateRange: [0.02, 0.05], expReward: 12000, stoneReward: 3000 },
+  { name: '天阶', minRealm: '元婴', hpRange: [120000, 200000], attackRange: [500, 900], skillRange: [400, 700], defenseRange: [280, 500], speedRange: [0.8, 1.4], critRateRange: [0.12, 0.22], critDmgRange: [1.8, 2.1], dodgeRange: [0.06, 0.14], hitRange: [0.05, 0.10], blockRange: [0.03, 0.06], thornsRange: [0.02, 0.04], lifeStealRange: [0.02, 0.04], penetrateRange: [0.03, 0.07], expReward: 25000, stoneReward: 6000 },
+  { name: '仙阶', minRealm: '化神', hpRange: [250000, 400000], attackRange: [900, 1600], skillRange: [700, 1300], defenseRange: [500, 900], speedRange: [1.0, 1.6], critRateRange: [0.15, 0.28], critDmgRange: [1.9, 2.2], dodgeRange: [0.08, 0.16], hitRange: [0.06, 0.12], blockRange: [0.04, 0.08], thornsRange: [0.03, 0.05], lifeStealRange: [0.03, 0.05], penetrateRange: [0.05, 0.10], expReward: 50000, stoneReward: 12000 },
+  { name: '圣阶', minRealm: '炼虚', hpRange: [500000, 800000], attackRange: [1600, 2800], skillRange: [1300, 2200], defenseRange: [900, 1600], speedRange: [1.1, 1.8], critRateRange: [0.18, 0.32], critDmgRange: [2.0, 2.3], dodgeRange: [0.10, 0.20], hitRange: [0.08, 0.15], blockRange: [0.05, 0.10], thornsRange: [0.04, 0.06], lifeStealRange: [0.04, 0.06], penetrateRange: [0.08, 0.14], expReward: 100000, stoneReward: 25000 },
+  { name: '神阶', minRealm: '合体', hpRange: [1000000, 1500000], attackRange: [2800, 5000], skillRange: [2200, 4000], defenseRange: [1600, 2800], speedRange: [1.2, 2.0], critRateRange: [0.20, 0.35], critDmgRange: [2.1, 2.5], dodgeRange: [0.12, 0.22], hitRange: [0.10, 0.20], blockRange: [0.06, 0.12], thornsRange: [0.05, 0.08], lifeStealRange: [0.05, 0.08], penetrateRange: [0.10, 0.18], expReward: 200000, stoneReward: 50000 },
 ];
 
 interface ActiveBossSkill {
@@ -59,6 +67,11 @@ export interface HeavenBossState {
   critRate: number;
   critDmg: number;
   dodge: number;
+  hit: number;
+  block: number;
+  thorns: number;
+  lifeSteal: number;
+  penetrate: number;
   passives: MonsterPassiveState[];
   activeSkills: ActiveBossSkill[];
   expReward: number;
@@ -77,6 +90,8 @@ export interface HeavenBossState {
   monsterHealBlocked: boolean;
   monsterShield: number;
   monsterTickCounter: number;
+  monsterRegenAccum: number;
+  monsterHpCostAccum: number;
 }
 
 // ── Per-player battle session (player state only) ──
@@ -91,7 +106,18 @@ let bossIdCounter = 0;
 const battleSessions = new Map<string, BattleSession>();
 
 // Per-player damage tracking for rankings
-const playerDamages = new Map<string, { characterId: string; name: string; totalDamage: number }>();
+const playerDamages = new Map<string, { characterId: string; name: string; nameEffect: string; totalDamage: number }>();
+
+// Track which players have already entered the current boss (first entry free)
+const playerAttempted = new Set<string>();
+
+export function hasPlayerAttempted(characterId: string): boolean {
+  return playerAttempted.has(characterId);
+}
+
+export function markPlayerAttempted(characterId: string): void {
+  playerAttempted.add(characterId);
+}
 
 // ── Battle Record & Reward System ──
 interface BattleRewardItem {
@@ -222,22 +248,49 @@ function calculateAndStoreRewards(killedBy: string, killedByName: string) {
   };
 }
 
-export function claimPendingRewards(characterId: string, character: any): { exp: number; spiritStones: number; items: BattleRewardItem[]; rank: number; isLastHit: boolean } | null {
+export async function claimPendingRewards(characterId: string, character: any): Promise<{ exp: number; spiritStones: number; items: BattleRewardItem[]; rank: number; isLastHit: boolean } | null> {
   const reward = pendingRewards.get(characterId);
   if (!reward) return null;
 
-  // Apply items to character material inventory
-  if (!character.materialInventory) character.materialInventory = new Map();
-  for (const item of reward.items) {
-    const current = character.materialInventory.get(item.name) || 0;
-    character.materialInventory.set(item.name, current + item.quantity);
+  // Bag capacity check
+  const newTypes = reward.items.filter(i => !character.pillInventory?.has(i.name)).length;
+  if (newTypes > 0) {
+    const [equipCount, skillCount] = await Promise.all([
+      Equipment.countDocuments({ characterId, isEquipped: false }),
+      Skill.countDocuments({ characterId }),
+    ]);
+    const usedSlots = equipCount + skillCount
+      + (character.pillInventory?.size || 0)
+      + (character.materialInventory?.size || 0);
+    if (usedSlots + newTypes > (character.bagCapacity || 100)) {
+      throw new AppError(9001, '背包空间不足，请先整理包裹');
+    }
   }
+
+  // Apply items to character pill inventory
+  if (!character.pillInventory) character.pillInventory = new Map();
+  for (const item of reward.items) {
+    if (item.name === '仙界令牌' || item.name === '天界令牌') {
+      character.heavenTokens = (character.heavenTokens || 0) + item.quantity;
+    } else {
+      const current = character.pillInventory.get(item.name) || 0;
+      character.pillInventory.set(item.name, current + item.quantity);
+    }
+  }
+  character.markModified('pillInventory');
 
   // Apply exp and spirit stones
   character.exp = (character.exp || 0) + reward.expReward;
   character.spiritStones = (character.spiritStones || 0) + reward.spiritStoneReward;
 
   pendingRewards.delete(characterId);
+
+  // 成就追踪：参与击败仙界首领
+  try {
+    await achievementService.updateProgress(characterId, 'boss_kill', 1);
+  } catch (e) {
+    console.error('[Achievement] Failed to update boss kill:', e);
+  }
 
   return {
     exp: reward.expReward,
@@ -274,25 +327,31 @@ function randomRarity(): string {
   return '白色';
 }
 
-function getRealmIndex(realm: string): number {
+export function getRealmIndex(realm: string): number {
   return ['练气', '筑基', '金丹', '元婴', '化神', '炼虚', '合体', '大乘', '渡劫', '仙尊', '圣尊', '道尊'].indexOf(realm);
 }
 
 function generateBossTier(characterRealm: string): BossTier {
-  const idx = getRealmIndex(characterRealm);
+  return generateBossTierByIndex(getRealmIndex(characterRealm));
+}
+
+function generateBossTierByIndex(realmIdx: number): BossTier {
   let candidates: BossTier[];
-  if (idx <= 1) candidates = [BOSS_TIERS[0], BOSS_TIERS[1]];
-  else if (idx <= 3) candidates = [BOSS_TIERS[1], BOSS_TIERS[2], BOSS_TIERS[3]];
-  else if (idx <= 5) candidates = [BOSS_TIERS[3], BOSS_TIERS[4], BOSS_TIERS[5]];
+  if (realmIdx <= 1) candidates = [BOSS_TIERS[0], BOSS_TIERS[1]];
+  else if (realmIdx <= 3) candidates = [BOSS_TIERS[1], BOSS_TIERS[2], BOSS_TIERS[3]];
+  else if (realmIdx <= 5) candidates = [BOSS_TIERS[3], BOSS_TIERS[4], BOSS_TIERS[5]];
   else candidates = [BOSS_TIERS[5], BOSS_TIERS[6]];
   const targetIdx = Math.min(candidates.length - 1, Math.floor(Math.random() < 0.7 ? 0 : 1));
   return candidates[targetIdx];
 }
 
-export function generateBoss(characterRealm: string): HeavenBossState {
-  const tier = generateBossTier(characterRealm);
+export function generateBoss(averageRealmIndex: number, playerCount: number): HeavenBossState {
+  playerAttempted.clear();
+  const tier = generateBossTierByIndex(averageRealmIndex);
   bossIdCounter++;
-  const hp = randInt(tier.hpRange[0], tier.hpRange[1]);
+  const baseHp = randInt(tier.hpRange[0], tier.hpRange[1]);
+  // HP 按人数等比放大，使全服玩家合力约 5 分钟打完
+  const hp = Math.floor(baseHp * (1 + Math.max(0, playerCount - 1) * 0.5));
   const boss: HeavenBossState = {
     id: bossIdCounter,
     name: pickRandom(BOSS_NAMES),
@@ -306,6 +365,11 @@ export function generateBoss(characterRealm: string): HeavenBossState {
     critRate: parseFloat((tier.critRateRange[0] + Math.random() * (tier.critRateRange[1] - tier.critRateRange[0])).toFixed(3)),
     critDmg: parseFloat((tier.critDmgRange[0] + Math.random() * (tier.critDmgRange[1] - tier.critDmgRange[0])).toFixed(2)),
     dodge: parseFloat((tier.dodgeRange[0] + Math.random() * (tier.dodgeRange[1] - tier.dodgeRange[0])).toFixed(3)),
+    hit: tier.hitRange ? parseFloat((tier.hitRange[0] + Math.random() * (tier.hitRange[1] - tier.hitRange[0])).toFixed(3)) : 0,
+    block: tier.blockRange ? parseFloat((tier.blockRange[0] + Math.random() * (tier.blockRange[1] - tier.blockRange[0])).toFixed(3)) : 0,
+    thorns: tier.thornsRange ? parseFloat((tier.thornsRange[0] + Math.random() * (tier.thornsRange[1] - tier.thornsRange[0])).toFixed(3)) : 0,
+    lifeSteal: tier.lifeStealRange ? parseFloat((tier.lifeStealRange[0] + Math.random() * (tier.lifeStealRange[1] - tier.lifeStealRange[0])).toFixed(3)) : 0,
+    penetrate: tier.penetrateRange ? parseFloat((tier.penetrateRange[0] + Math.random() * (tier.penetrateRange[1] - tier.penetrateRange[0])).toFixed(3)) : 0,
     passives: [],
     activeSkills: [],
     expReward: tier.expReward,
@@ -323,6 +387,8 @@ export function generateBoss(characterRealm: string): HeavenBossState {
     monsterHealBlocked: false,
     monsterShield: 0,
     monsterTickCounter: 0,
+    monsterRegenAccum: 0,
+    monsterHpCostAccum: 0,
   };
 
   const passiveCount = randInt(2, 4);
@@ -368,10 +434,15 @@ function buildMonsterFromBoss(boss: HeavenBossState): MonsterState {
     shield: boss.monsterShield, attackBoost: 0, dmgReduction: 0, stealRate: 0,
     regenPct: 0, shieldPct: 0, swordTrigger: 0, swordDmgPct: 0,
     penetratePct: 0, hpPctBonus: 0, heartDemonTrigger: 0, heartDemonDmg: 0,
-    healEnemyPct: 0, healSelfPct: 0, healBlocked: boss.monsterHealBlocked, tickCounter: boss.monsterTickCounter,
+    healSelfPct: 0, healBlocked: boss.monsterHealBlocked, tickCounter: boss.monsterTickCounter,
     hpCostPct: 0, atkSpeedPct: 0,
+    block: boss.block || 0, thorns: boss.thorns || 0, hit: boss.hit || 0,
+    lifeSteal: boss.lifeSteal || 0, fortune: 0, controlImmune: 0, penetrate: boss.penetrate || 0, healAmplify: 0,
     burnDps: boss.monsterBurnDps, burnDuration: boss.monsterBurnDuration,
     burnRemaining: boss.monsterBurnRemaining, burnAccum: boss.monsterBurnAccum,
+    slowPct: 0, vulnerabilityPct: 0, debuffRemaining: 0,
+    hotHealPct: 0, hotRemaining: 0, hotAccum: 0,
+    regenAccum: boss.monsterRegenAccum, hpCostAccum: boss.monsterHpCostAccum,
   };
 
   for (const p of boss.passives) {
@@ -399,6 +470,11 @@ function buildMonsterFromBoss(boss: HeavenBossState): MonsterState {
     if ('atkSpeedPct' in effect) monster.atkSpeedPct = Math.max(monster.atkSpeedPct, effect.atkSpeedPct!);
   }
 
+  // 吸血属性叠加到总吸血率
+  if (monster.lifeSteal > 0) {
+    monster.stealRate = Math.min((monster.stealRate || 0) + monster.lifeSteal, 0.80);
+  }
+
   if (monster.atkSpeedPct > 0) {
     monster.speed = Math.min(monster.speed * (1 + monster.atkSpeedPct), monster.speed * 5);
   }
@@ -419,25 +495,25 @@ export function getCurrentBoss(): HeavenBossState | null {
   return currentBoss;
 }
 
-const BOSS_RESPAWN_COOLDOWN = 60000; // 1 minute
+const BOSS_RESPAWN_COOLDOWN = 3600000; // 1 hour
 
-export function getOrCreateBoss(characterRealm: string): HeavenBossState {
+export function getOrCreateBoss(averageRealmIndex: number, playerCount: number): HeavenBossState {
   if (!currentBoss) {
     playerDamages.clear();
-    currentBoss = generateBoss(characterRealm);
+    currentBoss = generateBoss(averageRealmIndex, playerCount);
   } else if (currentBoss.defeated) {
     const elapsed = Date.now() - (currentBoss.defeatedAt || 0);
     if (elapsed >= BOSS_RESPAWN_COOLDOWN) {
       playerDamages.clear();
-      currentBoss = generateBoss(characterRealm);
+      currentBoss = generateBoss(averageRealmIndex, playerCount);
     }
   }
   return currentBoss;
 }
 
-export function refreshBoss(characterRealm: string): HeavenBossState {
+export function refreshBoss(averageRealmIndex: number, playerCount: number): HeavenBossState {
   playerDamages.clear();
-  currentBoss = generateBoss(characterRealm);
+  currentBoss = generateBoss(averageRealmIndex, playerCount);
   return currentBoss;
 }
 
@@ -523,7 +599,7 @@ export interface HeavenBossTickResult {
   skillCooldowns: { index: number; remaining: number }[];
 }
 
-export function processBattleTick(characterId: string, characterName: string, skillIndex?: number): HeavenBossTickResult | null {
+export function processBattleTick(characterId: string, characterName: string, nameEffect: string = '', skillIndex?: number): HeavenBossTickResult | null {
   const session = battleSessions.get(characterId);
   if (!session) return null;
 
@@ -579,6 +655,8 @@ export function processBattleTick(characterId: string, characterName: string, sk
   boss.monsterBurnAccum = monsters[0].burnAccum;
   boss.monsterShield = monsters[0].shield;
   boss.monsterTickCounter = monsters[0].tickCounter;
+  boss.monsterRegenAccum = monsters[0].regenAccum;
+  boss.monsterHpCostAccum = monsters[0].hpCostAccum;
 
   // Persist monster skill cooldowns across ticks
   for (let si = 0; si < boss.activeSkills.length; si++) {
@@ -594,7 +672,7 @@ export function processBattleTick(characterId: string, characterName: string, sk
     if (existing) {
       existing.totalDamage += damageDone;
     } else {
-      playerDamages.set(characterId, { characterId, name: characterName, totalDamage: damageDone });
+      playerDamages.set(characterId, { characterId, name: characterName, nameEffect, totalDamage: damageDone });
     }
   }
 
@@ -645,6 +723,7 @@ export function getRankings(): { rankings: HeavenBossRankingEntry[]; totalPlayer
     rank: i + 1,
     characterId: p.characterId,
     name: p.name,
+    nameEffect: p.nameEffect || '',
     totalDamage: p.totalDamage,
   }));
   return { rankings: top10, totalPlayers: playerDamages.size };

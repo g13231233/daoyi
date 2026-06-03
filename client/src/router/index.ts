@@ -109,18 +109,12 @@ const router = createRouter({
       meta: { requiresAuth: true, requiresCharacter: true },
     },
     {
-      path: '/sect/beast',
-      name: 'SectBeast',
-      component: () => import('../views/SectBeastView.vue'),
+      path: '/sect/workshop',
+      name: 'SectWorkshop',
+      component: () => import('../views/SectWorkshopView.vue'),
       meta: { requiresAuth: true, requiresCharacter: true },
     },
-    {
-      path: '/sect/war',
-      name: 'SectWar',
-      component: () => import('../views/SectWarView.vue'),
-      meta: { requiresAuth: true, requiresCharacter: true },
-    },
-    {
+{
       path: '/treasure',
       name: 'Treasure',
       component: () => import('../views/TreasureView.vue'),
@@ -139,6 +133,12 @@ const router = createRouter({
       meta: { requiresAuth: true, requiresCharacter: true },
     },
     {
+      path: '/skills',
+      name: 'Skills',
+      component: () => import('../views/SkillsView.vue'),
+      meta: { requiresAuth: true, requiresCharacter: true },
+    },
+    {
       path: '/mail',
       name: 'Mail',
       component: () => import('../views/MailView.vue'),
@@ -154,6 +154,18 @@ const router = createRouter({
       path: '/titles',
       name: 'Titles',
       component: () => import('../views/TitlesView.vue'),
+      meta: { requiresAuth: true, requiresCharacter: true },
+    },
+    {
+      path: '/achievements',
+      name: 'Achievements',
+      component: () => import('../views/AchievementView.vue'),
+      meta: { requiresAuth: true, requiresCharacter: true },
+    },
+    {
+      path: '/quest',
+      name: 'Quest',
+      component: () => import('../views/QuestView.vue'),
       meta: { requiresAuth: true, requiresCharacter: true },
     },
     {
@@ -181,10 +193,40 @@ const router = createRouter({
       meta: { requiresAuth: true, requiresCharacter: true },
     },
     {
+      path: '/monthly-card',
+      name: 'MonthlyCard',
+      component: () => import('../views/MonthlyCardView.vue'),
+      meta: { requiresAuth: true, requiresCharacter: true },
+    },
+    {
+      path: '/farm',
+      name: 'Farm',
+      component: () => import('../views/FarmView.vue'),
+      meta: { requiresAuth: true, requiresCharacter: true },
+    },
+    {
+      path: '/alchemy',
+      name: 'Alchemy',
+      component: () => import('../views/AlchemyView.vue'),
+      meta: { requiresAuth: true, requiresCharacter: true },
+    },
+    {
+      path: '/skill-tree',
+      name: 'SkillTree',
+      component: () => import('../views/SkillTreeView.vue'),
+      meta: { requiresAuth: true, requiresCharacter: true },
+    },
+    {
       path: '/admin',
       name: 'Admin',
       component: () => import('../views/AdminView.vue'),
       meta: { requiresAuth: true, requiresCharacter: true, requiresAdmin: true },
+    },
+    {
+      // Catch-all 404
+      path: '/:pathMatch(.*)*',
+      name: 'NotFound',
+      component: () => import('../views/NotFoundView.vue'),
     },
   ],
 })

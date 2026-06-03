@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import { MapProgress, Character } from '../models';
 import { MAP_CONFIG, MONSTER_CONFIG, REALMS } from '../types/game';
 import { characterService } from '../services/CharacterService';
+import { requireCharacter } from '../utils';
 
 export class MapController {
   /**
@@ -40,18 +41,15 @@ export class MapController {
 
   async list(req: Request, res: Response, next: NextFunction) {
     try {
-      const characterId = new mongoose.Types.ObjectId(req.query.characterId as string);
+      const character = await requireCharacter(req.user!.userId);
+      const characterId = character._id;
+      const realmIndex = REALMS.indexOf(character.realm as any);
 
-      const character = await Character.findById(characterId);
-      if (character) {
-        const realmIndex = REALMS.indexOf(character.realm as any);
+      // Step 1: Repair broken chain (team battle isCleared bug)
+      await this.repairBrokenChain(characterId, realmIndex);
 
-        // Step 1: Repair broken chain (team battle isCleared bug)
-        await this.repairBrokenChain(characterId, realmIndex);
-
-        // Step 2: Re-evaluate map unlocks now that chain is fixed
-        await characterService.unlockMapsForRealm(characterId, character.realm);
-      }
+      // Step 2: Re-evaluate map unlocks now that chain is fixed
+      await characterService.unlockMapsForRealm(characterId, character.realm);
 
       const mapProgressList = await MapProgress.find({
         characterId,

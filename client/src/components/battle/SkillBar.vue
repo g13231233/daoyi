@@ -25,14 +25,17 @@ function isSkillReady(sk: any) {
   <div class="skill-bar">
     <!-- Skills row -->
     <div class="skill-bar__skills-row">
-      <button v-for="(sk, i) in skills" :key="i"
-              class="skill-btn"
-              :class="{ 'skill-btn--ready': isSkillReady(sk), 'skill-btn--cd': !isSkillReady(sk) }"
-              :disabled="!battleActive || !!battleResult || (sk.remainingCooldown || 0) > 0"
-              @click="emit('skillClick', i)">
-        <span class="skill-btn__name" :style="qualityTextStyle(sk.rarity)">{{ sk.name }}</span>
-        <span v-if="(sk.remainingCooldown || 0) > 0" class="skill-btn__cd">{{ Math.ceil(sk.remainingCooldown) }}s</span>
-      </button>
+      <template v-if="skills.length">
+        <button v-for="(sk, i) in skills" :key="i"
+                class="skill-btn"
+                :class="{ 'skill-btn--ready': isSkillReady(sk), 'skill-btn--cd': !isSkillReady(sk) }"
+                :disabled="!battleActive || !!battleResult || (sk.remainingCooldown || 0) > 0"
+                @click="emit('skillClick', i)">
+          <span class="skill-btn__name" :style="qualityTextStyle(sk.rarity)">{{ sk.name }}</span>
+          <span v-if="(sk.remainingCooldown || 0) > 0" class="skill-btn__cd">{{ Math.ceil(sk.remainingCooldown) }}s</span>
+        </button>
+      </template>
+      <span v-else class="skill-bar__empty-text">未装备任何功法</span>
 
       <!-- Passive skills inline (default) -->
       <div v-if="passiveSkills.length && !stackPassives" class="skill-bar__passives">
@@ -64,8 +67,8 @@ function isSkillReady(sk: any) {
   flex-direction: column;
   gap: 8px;
   padding: 12px 16px;
-  background: linear-gradient(160deg, rgba(17, 17, 24, 0.95) 0%, rgba(10, 10, 15, 0.98) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.04);
+  background: var(--bg-modal-content);
+  border: var(--border-section);
   border-radius: 0.5rem;
 }
 
@@ -81,6 +84,15 @@ function isSkillReady(sk: any) {
 .skill-bar__skills-row::-webkit-scrollbar { height: 2px; }
 .skill-bar__skills-row::-webkit-scrollbar-thumb { background: rgba(212, 165, 116, 0.1); border-radius: 0; }
 
+.skill-bar__empty-text {
+  font-size: 12px;
+  color: rgba(212, 165, 116, 0.35);
+  font-family: "Noto Serif SC", "Source Han Serif SC", serif;
+  letter-spacing: 0.08em;
+  padding: 6px 0;
+  user-select: none;
+}
+
 .skill-btn {
   flex-shrink: 0;
   display: flex;
@@ -89,8 +101,8 @@ function isSkillReady(sk: any) {
   padding: 6px 16px;
   height: 34px;
   border-radius: 6px;
-  border: 1px solid rgba(255,255,255,0.06);
-  background: rgba(255,255,255,0.02);
+  border: var(--border-section-strong);
+  background: var(--bg-section);
   cursor: pointer;
   transition: all 0.2s ease;
   font-family: inherit;
@@ -128,7 +140,7 @@ function isSkillReady(sk: any) {
   overflow-x: auto;
   margin-left: 4px;
   padding-left: 10px;
-  border-left: 1px solid rgba(255,255,255,0.04);
+  border-left: 1px solid rgba(var(--color-overlay-rgb), 0.04);
 }
 .skill-bar__passives::-webkit-scrollbar { height: 2px; }
 .skill-bar__passives::-webkit-scrollbar-thumb { background: rgba(212, 165, 116, 0.1); }
@@ -137,7 +149,7 @@ function isSkillReady(sk: any) {
   font-size: 10px;
   padding: 2px 6px;
   border-radius: 4px;
-  background: rgba(255,255,255,0.02);
+  background: var(--bg-section);
   border: 1px solid rgba(110,231,183,0.04);
   white-space: nowrap;
 }
@@ -154,7 +166,7 @@ function isSkillReady(sk: any) {
   font-size: 11px;
   padding: 3px 10px;
   border-radius: 4px;
-  background: rgba(255,255,255,0.02);
+  background: var(--bg-section);
   border: 1px solid rgba(110,231,183,0.06);
   white-space: nowrap;
   font-family: "Noto Serif SC", "Source Han Serif SC", serif;
@@ -166,7 +178,7 @@ function isSkillReady(sk: any) {
   justify-content: center;
   gap: 10px;
   padding-top: 6px;
-  border-top: 1px solid rgba(255, 255, 255, 0.04);
+  border-top: 1px solid rgba(var(--color-overlay-rgb), 0.04);
 }
 
 .skill-bar__retreat-btn {

@@ -1,4 +1,13 @@
 /** @type {import('tailwindcss').Config} */
+function withOpacity(variable) {
+  return ({ opacityValue }) => {
+    if (opacityValue !== undefined) {
+      return `rgba(var(${variable}), ${opacityValue})`
+    }
+    return `rgb(var(${variable}))`
+  }
+}
+
 export default {
   content: [
     "./index.html",
@@ -8,47 +17,47 @@ export default {
     extend: {
       colors: {
         'jade': {
-          300: '#7ee7b7',
-          400: '#6ee7b7',
-          500: '#4ad1a0',
-          600: '#3ab890',
-          700: '#2a9a78',
+          300: withOpacity('--color-jade-300-rgb'),
+          400: withOpacity('--color-jade-400-rgb'),
+          500: withOpacity('--color-jade-500-rgb'),
+          600: withOpacity('--color-jade-600-rgb'),
+          700: withOpacity('--color-jade-700-rgb'),
         },
         'gold': {
-          300: '#e4b57a',
-          400: '#d4a574',
-          500: '#c09060',
-          600: '#a07848',
-          700: '#806038',
+          300: withOpacity('--color-gold-300-rgb'),
+          400: withOpacity('--color-gold-400-rgb'),
+          500: withOpacity('--color-gold-500-rgb'),
+          600: withOpacity('--color-gold-600-rgb'),
+          700: withOpacity('--color-gold-700-rgb'),
         },
         'crimson': {
-          400: '#dc4c3c',
-          500: '#c0392b',
+          400: withOpacity('--color-crimson-400-rgb'),
+          500: withOpacity('--color-crimson-500-rgb'),
         },
         'depth': {
-          50: '#f0efed',
-          100: '#d4d2ce',
-          200: '#a8a5a0',
-          300: '#7c7974',
-          400: '#565350',
-          500: '#3a3836',
-          600: '#252530',
-          700: '#1a1a24',
-          800: '#111118',
-          900: '#0a0a0f',
-          950: '#050508',
+          50: withOpacity('--color-depth-50-rgb'),
+          100: withOpacity('--color-depth-100-rgb'),
+          200: withOpacity('--color-depth-200-rgb'),
+          300: withOpacity('--color-depth-300-rgb'),
+          400: withOpacity('--color-depth-400-rgb'),
+          500: withOpacity('--color-depth-500-rgb'),
+          600: withOpacity('--color-depth-600-rgb'),
+          700: withOpacity('--color-depth-700-rgb'),
+          800: withOpacity('--color-depth-800-rgb'),
+          900: withOpacity('--color-depth-900-rgb'),
+          950: withOpacity('--color-depth-950-rgb'),
         },
         'xiuxian': {
-          50: '#f5f0e8',
-          100: '#e8dcc0',
-          200: '#d4c8a0',
-          300: '#c0b080',
-          400: '#d4a574',
-          500: '#c09060',
-          600: '#a07848',
-          700: '#806038',
-          800: '#604828',
-          900: '#403018',
+          50: withOpacity('--color-xiuxian-50-rgb'),
+          100: withOpacity('--color-xiuxian-100-rgb'),
+          200: withOpacity('--color-xiuxian-200-rgb'),
+          300: withOpacity('--color-xiuxian-300-rgb'),
+          400: withOpacity('--color-xiuxian-400-rgb'),
+          500: withOpacity('--color-xiuxian-500-rgb'),
+          600: withOpacity('--color-xiuxian-600-rgb'),
+          700: withOpacity('--color-xiuxian-700-rgb'),
+          800: withOpacity('--color-xiuxian-800-rgb'),
+          900: withOpacity('--color-xiuxian-900-rgb'),
         },
       },
       fontFamily: {
@@ -57,9 +66,9 @@ export default {
         'title': ['"ZCOOL XiaoWei"', '"Noto Serif SC"', 'serif'],
       },
       boxShadow: {
-        'card': '0 2px 8px rgba(0,0,0,0.4)',
-        'card-hover': '0 4px 16px rgba(0,0,0,0.5), 0 0 0 1px rgba(212,165,116,0.08)',
-        'card-lg': '0 8px 32px rgba(0,0,0,0.5), 0 0 0 1px rgba(212,165,116,0.05)',
+        'card': '0 2px 8px rgba(0,0,0,0.15)',
+        'card-hover': '0 4px 16px rgba(0,0,0,0.15), 0 0 0 1px rgba(212,165,116,0.08)',
+        'card-lg': '0 8px 32px rgba(0,0,0,0.15), 0 0 0 1px rgba(212,165,116,0.05)',
       },
       borderRadius: {
         'brush': '0.625rem',

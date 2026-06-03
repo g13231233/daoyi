@@ -53,8 +53,12 @@ const SectSchema = new mongoose_1.Schema({
     declaration: { type: String, default: '', maxlength: 100 },
     facilities: {
         spiritualVein: { type: Number, default: 1, min: 1, max: 10 },
-        guardianArray: { type: Number, default: 1, min: 1, max: 10 },
-        scripturePavilion: { type: Number, default: 1, min: 1, max: 10 },
+    },
+    workshop: {
+        decomposition: { level: { type: Number, default: 1, min: 1, max: 10 }, price: { type: Number, default: 100 } },
+        synthesis: { level: { type: Number, default: 1, min: 1, max: 10 }, price: { type: Number, default: 200 } },
+        enhance: { level: { type: Number, default: 1, min: 1, max: 10 }, price: { type: Number, default: 300 } },
+        enchant: { level: { type: Number, default: 1, min: 1, max: 10 }, price: { type: Number, default: 500 } },
     },
     maxMembers: { type: Number, default: 15 },
     pendingApplications: [{ type: mongoose_1.Schema.Types.ObjectId, ref: 'Character' }],

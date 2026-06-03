@@ -21,6 +21,14 @@ export interface CharacterInfo {
     critDmg: number
     dodge: number
     speed: number
+    hit: number
+    fortune: number
+    lifeSteal: number
+    controlImmune: number
+    block: number
+    thorns: number
+    penetrate: number
+    healAmplify: number
   }
   stamina: number
   maxStamina: number
@@ -40,10 +48,17 @@ export interface CharacterInfo {
   breakthroughCooldownUntil?: number | null
   carbon?: number
   pillInventory?: Record<string, number>
+  materialInventory?: Record<string, number>
   avatar?: string | null
   activeTitle?: string | null
   activeTitleName?: string | null
+  activeTitleColor?: string | null
   expBoost?: number
+  nameEffect?: string
+  monthlyCardExpiresAt?: number | null
+  jade?: number
+  cardType?: string
+  cardExpiresAt?: number | null
   equippedSkills?: string[]
   skillSchemeIndex?: number
   sectId?: string | null
@@ -54,11 +69,12 @@ export const useCharacterStore = defineStore('character', () => {
   const character = ref<CharacterInfo | null>(null)
   const loading = ref(false)
   let hpPollTimer: ReturnType<typeof setInterval> | null = null
+  let hpPollPaused = false
 
   const hpPercent = computed(() => {
     if (!character.value) return 100
     const hp = character.value.currentHp ?? character.value.maxHp
-    const max = character.value.attributes.maxHp || 1
+    const max = character.value.attributes?.maxHp || character.value.maxHp || 1
     return Math.min(100, (hp / max) * 100)
   })
 
@@ -95,6 +111,7 @@ export const useCharacterStore = defineStore('character', () => {
   function startHpPolling() {
     if (hpPollTimer) return
     hpPollTimer = setInterval(async () => {
+      if (hpPollPaused) return
       try {
         const res: any = await getCharacterInfo()
         if (res.data && character.value) {
@@ -105,6 +122,13 @@ export const useCharacterStore = defineStore('character', () => {
           if (res.data.attributes) {
             character.value.attributes = res.data.attributes
           }
+          // Sync nameEffect for monthly card
+          if (res.data.nameEffect !== undefined) {
+            character.value.nameEffect = res.data.nameEffect
+          }
+          // Sync adventure & cultivation state
+          character.value.isAdventuring = res.data.isAdventuring ?? false
+          character.value.isCultivating = res.data.isCultivating ?? false
           // Sync buff/rate changes (e.g. pill buff expiry)
           character.value.expBoost = res.data.expBoost ?? 0
           character.value.cultivationRate = res.data.cultivationRate
@@ -113,8 +137,8 @@ export const useCharacterStore = defineStore('character', () => {
           character.value.arenaBonus = res.data.arenaBonus
           character.value.sectCultivationBonus = res.data.sectCultivationBonus
         }
-      } catch {
-        // polling errors silently ignored
+      } catch (e) {
+          console.warn('[CharacterStore] HP polling error:', e)
       }
     }, 3000)
   }
@@ -124,6 +148,14 @@ export const useCharacterStore = defineStore('character', () => {
       clearInterval(hpPollTimer)
       hpPollTimer = null
     }
+  }
+
+  function pauseHpPolling() {
+    hpPollPaused = true
+  }
+
+  function resumeHpPolling() {
+    hpPollPaused = false
   }
 
   function updateStamina(stamina: number) {
@@ -164,6 +196,8 @@ export const useCharacterStore = defineStore('character', () => {
     fetchCharacter,
     startHpPolling,
     stopHpPolling,
+    pauseHpPolling,
+    resumeHpPolling,
     updateStamina,
     updateExp,
     updateSpiritStones,

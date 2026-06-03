@@ -5,6 +5,7 @@ export interface ISkill extends Document {
     skillName: string;
     rarity: string;
     quantity: number;
+    locked: boolean;
 }
 export declare const Skill: mongoose.Model<ISkill, {}, {}, {}, mongoose.Document<unknown, {}, ISkill, {}, {}> & ISkill & Required<{
     _id: mongoose.Types.ObjectId;

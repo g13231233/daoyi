@@ -8,6 +8,8 @@ import { connectSocket, getSocket } from './services/socket'
 import { getCharacterInfo, getGameVersion } from './services/gameApi'
 import { useNotificationStore } from './stores/notification'
 import { isNavLocked, lockNav, unlockNav } from './router'
+import './styles/nameEffects.css'
+import { useMonthlyCardStore } from './stores/monthlyCard'
 import NavBar from './components/NavBar.vue'
 import RightPanel from './components/RightPanel.vue'
 import ChatWindow from './components/ChatWindow.vue'
@@ -98,6 +100,18 @@ onMounted(async () => {
           auth.setHasCharacter(true, res.data.name)
           characterStore.character = res.data
           characterStore.startHpPolling()
+          // Sync monthly card status from character data
+          const mc = useMonthlyCardStore()
+          const cardRemainingMs = res.data.cardExpiresAt ? res.data.cardExpiresAt - Date.now() : 0
+          if (res.data.cardType && res.data.cardType !== 'none' && cardRemainingMs > 0) {
+            mc.syncFromServer({
+              cardType: res.data.cardType,
+              isActive: true,
+              remainingDays: Math.max(0, Math.ceil(cardRemainingMs / 86400000)),
+            })
+          } else {
+            mc.deactivate()
+          }
         }
       } catch (error: any) {
         // Only clear hasCharacter on explicit 404 (no character); network errors preserve state

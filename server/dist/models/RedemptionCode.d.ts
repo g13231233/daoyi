@@ -1,5 +1,5 @@
 import mongoose, { Document } from 'mongoose';
-interface IReward {
+export interface IReward {
     type: 'material' | 'skill' | 'pill' | 'item';
     itemId?: string;
     name: string;
@@ -21,5 +21,4 @@ export declare const RedemptionCode: mongoose.Model<IRedemptionCode, {}, {}, {},
 }> & {
     __v: number;
 }, any>;
-export {};
 //# sourceMappingURL=RedemptionCode.d.ts.map

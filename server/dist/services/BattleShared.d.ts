@@ -38,10 +38,27 @@ export interface MonsterState {
     hpPctBonus: number;
     heartDemonTrigger: number;
     heartDemonDmg: number;
-    healEnemyPct: number;
     healSelfPct: number;
     healBlocked: boolean;
     tickCounter: number;
+    hpCostPct: number;
+    atkSpeedPct: number;
+    block: number;
+    thorns: number;
+    hit: number;
+    lifeSteal: number;
+    fortune: number;
+    controlImmune: number;
+    penetrate: number;
+    healAmplify: number;
+    slowPct: number;
+    vulnerabilityPct: number;
+    debuffRemaining: number;
+    hotHealPct: number;
+    hotRemaining: number;
+    hotAccum: number;
+    regenAccum: number;
+    hpCostAccum: number;
 }
 export interface MonsterPassiveState {
     name: string;
@@ -58,15 +75,21 @@ export interface PlayerBattleState {
     critDmg: number;
     dodge: number;
     speed: number;
+    hit: number;
     shield: number;
     buffs: any[];
     dmgReduction: number;
     stealRate: number;
+    lifeSteal: number;
+    controlImmune: number;
+    block: number;
+    thorns: number;
+    penetrate: number;
+    healAmplify: number;
     regenPct: number;
     extraExpPct: number;
     shieldPct: number;
     attackBoost: number;
-    skillBoost: number;
     swordTrigger: number;
     swordDmgPct: number;
     penetratePct: number;
@@ -77,17 +100,29 @@ export interface PlayerBattleState {
     isPvpBattle: boolean;
     autoRescuePct: number;
     autoRescueUsed: boolean;
+    autoRescueFullPct: number;
+    autoRescueFullUsed: boolean;
     hpCostPct: number;
     atkSpeedPct: number;
     extraExpBonus: number;
     onlineBonusPct: number;
     stealReductionPct: number;
     teamHealPct: number;
+    heartDemonTrigger: number;
+    heartDemonDmg: number;
+    monsterSlowPct?: number;
+    monsterVulnPct?: number;
+    monsterDebuffRemaining?: number;
+    hotHealPct?: number;
+    hotRemaining?: number;
+    hotAccum?: number;
     monsterBurnDps?: number;
     monsterBurnRemaining?: number;
     monsterBurnAccum?: number;
     lastTickAt?: number;
     _cdAccum?: number;
+    regenAccum?: number;
+    hpCostAccum?: number;
 }
 export interface SkillState {
     index: number;
@@ -115,6 +150,10 @@ export declare function useSkill(skillIndex: number, player: PlayerBattleState, 
     player: PlayerBattleState;
     monsters: MonsterState[];
     damageNumbers: DamageNumber[];
+    skillCooldowns: {
+        index: number;
+        remaining: number;
+    }[];
 } | null;
 export interface BattleTickResult {
     player: PlayerBattleState;

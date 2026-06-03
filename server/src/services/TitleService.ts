@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { CharacterTitle } from '../models/CharacterTitle';
-import { Character, Equipment } from '../models';
+import { Character, Equipment, Sect, SectMember } from '../models';
 import { getTitleConfig, TITLE_CONFIGS, TITLE_CONFIG_MAP, ITitleConfig, ITitleEffect } from '../data/titles';
 import { mailService } from './MailService';
 import { AppError } from '../middleware';
@@ -565,6 +565,102 @@ export class TitleService {
     }
 
     return { removedCount: removeCount, remindedCount: remindCount };
+  }
+
+  // ========== 宗门等级排行称号 ==========
+
+  /**
+   * 检查宗门等级排行前三，授予相应称号
+   * 第1名 → 天下第一宗（sect_champion）
+   * 第2名 → 威震四方（sect_top3）
+   * 第3名 → 名动一方（sect_top10）
+   * 每日定时运行，自动清理排名下降者的称号
+   */
+  async checkSectLevelTitles() {
+    const SECT_TITLE_IDS = ['sect_champion', 'sect_top3', 'sect_top10'];
+
+    // 获取等级排行前三的宗门
+    const topSects = await Sect.find({})
+      .sort({ level: -1, exp: -1 })
+      .limit(3)
+      .lean();
+
+    const rankTitleMap: Record<number, string> = {
+      1: 'sect_champion',
+      2: 'sect_top3',
+      3: 'sect_top10',
+    };
+
+    const targetMemberIds = new Set<string>();
+
+    // 授予称号给前三宗门的所有成员
+    for (let i = 0; i < topSects.length; i++) {
+      const sect = topSects[i];
+      const rank = i + 1;
+      const titleId = rankTitleMap[rank];
+      if (!titleId) continue;
+
+      const members = await SectMember.find({ sectId: sect._id }).lean();
+      for (const member of members) {
+        targetMemberIds.add(member.characterId.toString());
+
+        const result = await this.grantTitle(member.characterId, titleId);
+        if (result.isNew) {
+          await this.notifyTitleUnlocked(member.characterId, titleId);
+        }
+      }
+    }
+
+    // 清理排名下降者的称号（不再属于前三宗门的人）
+    const removed = await CharacterTitle.deleteMany({
+      titleId: { $in: SECT_TITLE_IDS },
+      characterId: { $nin: [...targetMemberIds].map(id => new mongoose.Types.ObjectId(id)) },
+    });
+
+    if (removed.deletedCount > 0) {
+      // 清除可能缓存的已激活称号
+      await Character.updateMany(
+        { activeTitle: { $in: SECT_TITLE_IDS } },
+        { $set: { activeTitle: null } },
+      );
+    }
+
+    return {
+      granted: topSects.map((s, i) => ({ sectName: s.name, rank: i + 1 })),
+      removedCount: removed.deletedCount,
+    };
+  }
+
+  /**
+   * 玩家加入宗门时，立即检查并授予对应排行称号
+   */
+  async grantSectTitleBySect(characterId: mongoose.Types.ObjectId, sectId: mongoose.Types.ObjectId) {
+    const sect = await Sect.findById(sectId).lean();
+    if (!sect) return;
+
+    const higherRanked = await Sect.countDocuments({
+      $or: [
+        { level: { $gt: sect.level } },
+        { level: sect.level, exp: { $gt: sect.exp } },
+      ],
+    });
+
+    const rank = higherRanked + 1;
+    if (rank > 3) return;
+
+    const rankTitleMap: Record<number, string> = {
+      1: 'sect_champion',
+      2: 'sect_top3',
+      3: 'sect_top10',
+    };
+
+    const titleId = rankTitleMap[rank];
+    if (!titleId) return;
+
+    const result = await this.grantTitle(characterId, titleId);
+    if (result.isNew) {
+      await this.notifyTitleUnlocked(characterId, titleId);
+    }
   }
 }
 

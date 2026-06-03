@@ -8,6 +8,7 @@ import {
   PASSIVE_SKILLS, ACTIVE_SKILLS, ALL_SKILLS,
 } from '../types/game';
 import { getRedis } from '../config/redis';
+import { achievementService } from './AchievementService';
 
 interface TowerMonsterConfig {
   name: string;
@@ -19,6 +20,11 @@ interface TowerMonsterConfig {
   critRate: number;
   critDmg: number;
   dodge: number;
+  hit?: number;
+  block?: number;
+  thorns?: number;
+  lifeSteal?: number;
+  penetrate?: number;
   minRarity: string;
   maxRarity: string;
   passives: string[];
@@ -34,6 +40,20 @@ function randomRarity(min: string, max: string): string {
   const maxIdx = rarities.indexOf(max);
   const idx = minIdx + Math.floor(Math.random() * (maxIdx - minIdx + 1));
   return rarities[idx];
+}
+
+/**
+ * Tiered tower difficulty scaling:
+ * F1-F30:   8% per floor (原版，低层保持友好)
+ * F31-F60: 12% per floor (加速，中层挑战)
+ * F61-F100: 16% per floor (高难度，高层压榨)
+ * F101+:   20% per floor (无尽模式)
+ */
+function getTowerScale(floor: number): number {
+  if (floor <= 30) return 1 + (floor - 1) * 0.08;
+  if (floor <= 60) return 1 + 29 * 0.08 + (floor - 30) * 0.12;
+  if (floor <= 100) return 1 + 29 * 0.08 + 30 * 0.12 + (floor - 60) * 0.16;
+  return 1 + 29 * 0.08 + 30 * 0.12 + 40 * 0.16 + (floor - 100) * 0.20;
 }
 
 export class TowerService {
@@ -59,8 +79,13 @@ export class TowerService {
       shield: 0, attackBoost: 0, dmgReduction: 0, stealRate: 0,
       regenPct: 0, shieldPct: 0, swordTrigger: 0, swordDmgPct: 0,
       penetratePct: 0, hpPctBonus: 0, heartDemonTrigger: 0, heartDemonDmg: 0,
-      healEnemyPct: 0, healSelfPct: 0, healBlocked: false, tickCounter: 0,
+      healSelfPct: 0, healBlocked: false, tickCounter: 0,
       hpCostPct: 0, atkSpeedPct: 0,
+      block: config.block || 0, thorns: config.thorns || 0, hit: config.hit || 0,
+      lifeSteal: config.lifeSteal || 0, fortune: 0, controlImmune: 0, penetrate: config.penetrate || 0, healAmplify: 0,
+      slowPct: 0, vulnerabilityPct: 0, debuffRemaining: 0,
+      hotHealPct: 0, hotRemaining: 0, hotAccum: 0,
+      regenAccum: 0, hpCostAccum: 0,
     };
 
     if (config.passives) {
@@ -91,6 +116,11 @@ export class TowerService {
       }
     }
 
+    // 吸血属性叠加到总吸血率
+    if (state.lifeSteal > 0) {
+      state.stealRate = Math.min((state.stealRate || 0) + state.lifeSteal, 0.80);
+    }
+
     if (state.atkSpeedPct > 0) {
       state.speed = Math.min(state.speed * (1 + state.atkSpeedPct), state.speed * 5);
     }
@@ -115,18 +145,36 @@ export class TowerService {
     return progress;
   }
 
-  private async getOrCreateFloorCache(progress: any, floor: number): Promise<{ monsterPassives: string[]; monsterName: string; monsterRarity: string }> {
+  private async getOrCreateFloorCache(progress: any, floor: number): Promise<{ monsterPassives: string[]; monsterName: string; monsterRarity: string; monsterActiveSkill: { name: string; rarity: string } }> {
     const existing = progress.floorCache?.find((f: any) => f.floor === floor);
-    if (existing) return existing;
+    if (existing) {
+      // 兼容旧缓存：没有 monsterActiveSkill 则生成并保存
+      if (!existing.monsterActiveSkill) {
+        const activeSkillPool = Object.keys(ACTIVE_SKILLS);
+        const activeSkillName = activeSkillPool[Math.floor(Math.random() * activeSkillPool.length)];
+        existing.monsterActiveSkill = { name: activeSkillName, rarity: existing.monsterRarity };
+        await progress.save();
+      }
+      return existing;
+    }
 
     const isBoss = floor % 10 === 0;
     const passives = this.pickPassives(floor, isBoss);
     const name = isBoss ? `第${floor}层守卫` : `塔妖·${floor}层`;
-    const rarity = randomRarity(isBoss ? '白色' : '白色', isBoss ? '彩色' : '紫色');
+    const rarity = randomRarity(isBoss ? '紫色' : '白色', isBoss ? '彩色' : '紫色');
 
-    progress.floorCache.push({ floor, monsterPassives: passives, monsterName: name, monsterRarity: rarity });
+    // Pick one random active skill
+    const activeSkillPool = Object.keys(ACTIVE_SKILLS);
+    const activeSkillName = activeSkillPool[Math.floor(Math.random() * activeSkillPool.length)];
+    const monsterActiveSkill = { name: activeSkillName, rarity };
+
+    progress.floorCache.push({ floor, monsterPassives: passives, monsterName: name, monsterRarity: rarity, monsterActiveSkill });
+    // Keep cache bounded — trim oldest when exceeding limit
+    if (progress.floorCache.length > 200) {
+      progress.floorCache = progress.floorCache.slice(-100);
+    }
     await progress.save();
-    return { monsterPassives: passives, monsterName: name, monsterRarity: rarity };
+    return { monsterPassives: passives, monsterName: name, monsterRarity: rarity, monsterActiveSkill };
   }
 
   async getFloorInfo(characterId: mongoose.Types.ObjectId, floor: number) {
@@ -136,9 +184,18 @@ export class TowerService {
     }
 
     const cached = await this.getOrCreateFloorCache(progress, floor);
-    const scale = 1 + (floor - 1) * 0.08;
+    const scale = getTowerScale(floor);
     const base = TOWER_BASE_MONSTER;
     const bossFloor = floor % 10 === 0;
+
+    const baseSpeed = base.speed || 0.6;
+    const adjustedSpeed = Math.min(3.0, baseSpeed * (1 + (floor - 1) * 0.008));
+    const adjustedCrit = Math.min(0.20, (base.critRate || 0.05) + (floor - 1) * 0.001);
+    const adjustedDodge = Math.min(0.12, (base.dodge || 0.03) + (floor - 1) * 0.0006);
+    const hpVal = Math.floor(base.hp * scale) * (bossFloor ? 1.2 : 1);
+    const atkVal = Math.floor(base.attack * scale) * (bossFloor ? 1.2 : 1);
+    const skillVal = Math.floor(base.skill * scale) * (bossFloor ? 1.2 : 1);
+    const defVal = Math.floor(base.defense * scale) * (bossFloor ? 1.2 : 1);
 
     return {
       floor,
@@ -146,11 +203,15 @@ export class TowerService {
       monsters: [{
         ...base,
         name: cached.monsterName,
-        hp: Math.floor(base.hp * scale),
-        attack: Math.floor(base.attack * scale),
-        skill: Math.floor(base.skill * scale),
-        defense: Math.floor(base.defense * scale),
+        hp: Math.floor(hpVal),
+        attack: Math.floor(atkVal),
+        skill: Math.floor(skillVal),
+        defense: Math.floor(defVal),
+        speed: adjustedSpeed,
+        critRate: adjustedCrit,
+        dodge: adjustedDodge,
         passives: cached.monsterPassives,
+        activeSkill: cached.monsterActiveSkill,
         rarity: cached.monsterRarity,
       }],
       rewards: this.getFloorRewards(floor),
@@ -179,9 +240,59 @@ export class TowerService {
     };
   }
 
+  /**
+   * Apply floor-dependent stat scaling and advanced stat injection
+   * Called after buildMonsterState to add progressive difficulty
+   */
+  private applyFloorScaling(monster: MonsterState, floor: number, isBoss: boolean): void {
+    // Speed: scales from base 0.6 → ~1.1 at F50, ~1.7 at F100, ~2.6 at F200
+    const baseSpeed = TOWER_BASE_MONSTER.speed || 0.6;
+    monster.speed = Math.min(3.0, baseSpeed * (1 + (floor - 1) * 0.008));
+
+    // Crit rate: +0.1% per floor, cap 20%
+    monster.critRate = Math.min(0.20, (TOWER_BASE_MONSTER.critRate || 0.05) + (floor - 1) * 0.001);
+
+    // Dodge: +0.06% per floor, cap 12%
+    monster.dodge = Math.min(0.12, (TOWER_BASE_MONSTER.dodge || 0.03) + (floor - 1) * 0.0006);
+
+    // Boss floor: +20% to core stats
+    if (isBoss) {
+      monster.maxHp = Math.floor(monster.maxHp * 1.2);
+      monster.hp = monster.maxHp;
+      monster.attack = Math.floor(monster.attack * 1.2);
+      monster.skill = Math.floor(monster.skill * 1.2);
+      monster.defense = Math.floor(monster.defense * 1.2);
+    }
+
+    // High-floor advanced stat injection
+    // Block: F30+ starts at 1%, +0.03%/floor, cap 4%
+    if (floor >= 30) {
+      monster.block = Math.min(0.04, 0.01 + (floor - 30) * 0.0003);
+    }
+    // Penetrate: F40+ starts at 2%, +0.05%/floor, cap 8%
+    if (floor >= 40) {
+      monster.penetratePct = Math.min(0.08, 0.02 + (floor - 40) * 0.0005);
+    }
+    // Hit: F40+ starts at 2%, +0.04%/floor, cap 6%
+    if (floor >= 40) {
+      monster.hit = Math.min(0.06, 0.02 + (floor - 40) * 0.0004);
+    }
+    // Thorns: F60+ starts at 1%, +0.04%/floor, cap 4%
+    if (floor >= 60) {
+      monster.thorns = Math.min(0.04, 0.01 + (floor - 60) * 0.0004);
+    }
+  }
+
   async startFloor(characterId: mongoose.Types.ObjectId, floor: number) {
     const character = await Character.findById(characterId);
     if (!character) throw new Error('Character not found');
+
+    if (character.isInBattle) {
+      throw new Error('已在战斗中');
+    }
+
+    // Mark as in battle
+    await Character.findByIdAndUpdate(characterId, { isInBattle: true });
 
     const attrs = await attributeService.getEffectiveAttributes(characterId);
     const passiveEffects = await attributeService.getPassiveEffects(characterId);
@@ -210,6 +321,9 @@ export class TowerService {
       if (buff.effect?.reviveHpPct) {
         playerState.autoRescuePct = Math.max(playerState.autoRescuePct, buff.effect.reviveHpPct);
       }
+      if (buff.effect?.reviveFullPct) {
+        playerState.autoRescueFullPct = Math.max(playerState.autoRescueFullPct, buff.effect.reviveFullPct);
+      }
       if (buff.effect?.shieldBattlePct) {
         playerState.shield = Math.floor(playerState.maxHp * buff.effect.shieldBattlePct);
       }
@@ -228,7 +342,7 @@ export class TowerService {
     }
     const cached = await this.getOrCreateFloorCache(progress, floor);
     const isBossFloor = floor % 10 === 0;
-    const scale = 1 + (floor - 1) * 0.08;
+    const scale = getTowerScale(floor);
     const base = TOWER_BASE_MONSTER;
     const monsterConfig: TowerMonsterConfig = {
       name: cached.monsterName,
@@ -243,12 +357,17 @@ export class TowerService {
       minRarity: cached.monsterRarity,
       maxRarity: cached.monsterRarity,
       passives: cached.monsterPassives,
-      activeSkills: [],
+      activeSkills: [cached.monsterActiveSkill],
       expReward: 0,
       stoneReward: 0,
       isBoss: isBossFloor,
     };
     const monster = this.buildMonsterState(monsterConfig);
+    // 先应用境界缩放，再重新施加被动攻速加成（buildMonsterState会被缩放覆盖）
+    this.applyFloorScaling(monster, floor, isBossFloor);
+    if (monster.atkSpeedPct > 0) {
+      monster.speed = Math.min(monster.speed * (1 + monster.atkSpeedPct), monster.speed * 5);
+    }
 
     // Get equipped active skills
     const skillStates: SkillState[] = [];
@@ -288,6 +407,7 @@ export class TowerService {
   async finishFloor(characterId: mongoose.Types.ObjectId, floor: number, victory: boolean) {
     const character = await Character.findById(characterId);
     if (!character) throw new Error('Character not found');
+    character.isInBattle = false;
 
     let progress = await TowerProgress.findOne({ characterId });
     if (!progress) {
@@ -306,13 +426,20 @@ export class TowerService {
       if (!nextCached) {
         const isNextBoss = nextFloor % 10 === 0;
         const nextPassives = this.pickPassives(nextFloor, isNextBoss);
-        const nextRarity = randomRarity('白色', isNextBoss ? '彩色' : '紫色');
+        const nextRarity = randomRarity(isNextBoss ? '紫色' : '白色', isNextBoss ? '彩色' : '紫色');
+        const nextActiveSkillPool = Object.keys(ACTIVE_SKILLS);
+        const nextActiveSkillName = nextActiveSkillPool[Math.floor(Math.random() * nextActiveSkillPool.length)];
         progress.floorCache.push({
           floor: nextFloor,
           monsterPassives: nextPassives,
           monsterName: isNextBoss ? `第${nextFloor}层守卫` : `塔妖·${nextFloor}层`,
           monsterRarity: nextRarity,
+          monsterActiveSkill: { name: nextActiveSkillName, rarity: nextRarity },
         });
+        // Keep cache bounded
+        if (progress.floorCache.length > 200) {
+          progress.floorCache = progress.floorCache.slice(-100);
+        }
       }
 
       // Apply bonus exp from passive (吸星大法)
@@ -341,6 +468,8 @@ export class TowerService {
       // Update progress
       if (isNewFloor) {
         progress.highestFloor = floor;
+        // 首次通关奖励 1 仙玉
+        character.jade = (character.jade || 0) + 1;
       }
       progress.currentFloor = floor + 1;
       if (isNewFloor) {
@@ -355,6 +484,15 @@ export class TowerService {
       character.shield = 0;
       await character.save();
 
+      // 成就追踪：通天塔层数
+      try {
+        await achievementService.updateProgress(characterId.toString(), 'tower_floor', 0, {
+          floor: progress.highestFloor,
+        });
+      } catch (e) {
+        console.error('[Achievement] Failed to update tower progress:', e);
+      }
+
       // 宗门任务#4：通天试炼（每日，追踪通关层数）
       if (character.sectId) {
         sectService.updateMissionProgress(character._id, 'daily', 4, 1).catch(() => {});
@@ -364,7 +502,7 @@ export class TowerService {
         victory,
         floor,
         nextFloor: floor + 1,
-        rewards,
+        rewards: { ...rewards, jade: isNewFloor ? 1 : 0 },
         isNewFloor,
       };
     }

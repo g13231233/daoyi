@@ -4,9 +4,8 @@ import { useRouter } from 'vue-router'
 import { useCharacterStore } from '../stores/character'
 import { useUiStore } from '../stores/ui'
 import { startAdventure, endAdventure, getAdventureStatus } from '../services/gameApi'
-import { getSocket } from '../services/socket'
 import { formatNumber } from '../utils/format'
-import { QUALITY_HEX, qualityTextStyle } from '../utils/constants'
+import { QUALITY_HEX, qualityTextStyle, qBorder, getEquipImage, ITEM_QUALITIES } from '../utils/constants'
 
 const router = useRouter()
 const characterStore = useCharacterStore()
@@ -21,8 +20,38 @@ const adventureStartedAt = ref<number | null>(null)
 const elapsed = ref(0)
 const autoStopped = ref(false)
 
-// Timer
+// 江湖传闻
+const RUMORS = [
+  '传闻青木林深处有一株千年灵芝，有缘者得之。',
+  '云雾山中灵泉涌动，沐之可舒筋活络，修为大增。',
+  '东海之滨时有异火现世，引得炼丹师趋之若鹜。',
+  '古战场遗迹常有前辈遗宝出土，各路修士常往探寻。',
+  '玄铁矿洞深处灵铁矿脉丰富，是打造神兵利器的必备之材。',
+  '天机密令藏于秘境之中，持之可换取上古丹方。',
+  '挑战书乃斩仙台必备之物，唯有勇者方能一往无前。',
+  '功法残卷散落于天地之间，集齐可悟得无上功法。',
+  '传闻有灵兽通人性，若得相助，常以珍宝藏药相赠。',
+  '游商走遍四方，常有稀奇古怪之物出售，眼尖者可捡漏。',
+  '迷路时不必惊慌，有时误入之处反而别有洞天。',
+  '魔修横行之地，往往也藏有他们掠夺来的宝物。',
+]
+const rumorIndex = ref(Math.floor(Math.random() * RUMORS.length))
+
+// 可获之物预览
+const REWARD_PREVIEW = [
+  { name: '灵铁', type: 'material', quality: '白色', label: '装备强化' },
+  { name: '草药', type: 'material', quality: '绿色', label: '炼丹原料', icon: '/img/lingcao.png' },
+  { name: '挑战书', type: 'item', quality: '蓝色', label: '挑战BOSS' },
+  { name: '功法残卷', type: 'item', quality: '紫色', label: '抽技能' },
+  { name: '天机密令', type: 'item', quality: '紫色', label: '抽丹药' },
+  { name: '灵泉', type: 'item', quality: '金色', label: '灵田加速' },
+  { name: '异火', type: 'item', quality: '金色', label: '炼丹加速' },
+]
+
+// Elapsed timer (1s tick for display)
 let elapsedTimer: ReturnType<typeof setInterval> | null = null
+// Polling timer (30s for data refresh)
+let pollTimer: ReturnType<typeof setInterval> | null = null
 
 const char = computed(() => characterStore.character)
 
@@ -41,29 +70,14 @@ const statusText = computed(() => {
   return `云游中 · 已行 ${h}时${m}分 / 最多8时`
 })
 
-// Twelve time periods (时辰)
-const TIME_LABELS = [
-  { hour: 23, label: '子时' }, { hour: 1, label: '丑时' }, { hour: 3, label: '寅时' },
-  { hour: 5, label: '卯时' }, { hour: 7, label: '辰时' }, { hour: 9, label: '巳时' },
-  { hour: 11, label: '午时' }, { hour: 13, label: '未时' }, { hour: 15, label: '申时' },
-  { hour: 17, label: '酉时' }, { hour: 19, label: '戌时' }, { hour: 21, label: '亥时' },
-]
-
-function getTimeLabel(date: Date): string {
-  const h = date.getHours()
-  for (let i = TIME_LABELS.length - 1; i >= 0; i--) {
-    const tl = TIME_LABELS[i]
-    if (tl.hour === 23) {
-      if (h >= 23 || h < 1) return tl.label
-    } else {
-      const next = TIME_LABELS[i + 1] || TIME_LABELS[0]
-      const endH = next.hour <= tl.hour ? next.hour + 24 : next.hour
-      const curH = h < tl.hour ? h + 24 : h
-      if (curH >= tl.hour && curH < endH) return tl.label
-    }
-  }
-  return ''
-}
+// 收益概览
+const totalExp = computed(() =>
+  adventureLog.value.reduce((sum: number, e: any) => sum + (e.rewards?.exp || 0), 0)
+)
+const totalStones = computed(() =>
+  adventureLog.value.reduce((sum: number, e: any) => sum + (e.rewards?.spiritStones || 0), 0)
+)
+const totalItems = computed(() => adventureItems.value.length)
 
 function updateElapsed() {
   if (adventureStartedAt.value) {
@@ -73,69 +87,36 @@ function updateElapsed() {
   }
 }
 
-function startTimer() {
-  stopTimer()
+function startTimers() {
+  stopTimers()
   updateElapsed()
   elapsedTimer = setInterval(updateElapsed, 1000)
+  pollTimer = setInterval(pollStatus, 15000)
 }
 
-function stopTimer() {
-  if (elapsedTimer) {
-    clearInterval(elapsedTimer)
-    elapsedTimer = null
-  }
+function stopTimers() {
+  if (elapsedTimer) { clearInterval(elapsedTimer); elapsedTimer = null }
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null }
 }
 
-// Socket event handler
-function onAdventureEvent(data: any) {
-  if (!data) return
-  // Add log entry at top
-  if (data.logEntry) {
-    adventureLog.value.unshift(data.logEntry)
-    // Keep max 50 logs
-    if (adventureLog.value.length > 50) {
-      adventureLog.value = adventureLog.value.slice(0, 50)
-    }
-  }
-
-  // Add items
-  if (data.rewards?.items) {
-    for (const item of data.rewards.items) {
-      const existing = adventureItems.value.find(
-        (i: any) => i.type === item.type && i.name === item.name
-      )
-      if (existing) {
-        existing.quantity += item.quantity
-      } else {
-        adventureItems.value.push({ ...item, id: item.id || item.name })
+async function pollStatus() {
+  if (!isAdventuring.value) return
+  try {
+    const res: any = await getAdventureStatus()
+    const d = res.data
+    if (d.isAdventuring) {
+      adventureItems.value = d.adventureItems || []
+      adventureLog.value = d.adventureLog || []
+      if (d.adventureStartedAt) {
+        adventureStartedAt.value = new Date(d.adventureStartedAt).getTime()
       }
     }
-  }
-
-  // Show toast
-  const parts: string[] = []
-  if (data.rewards?.exp > 0) {
-    parts.push(`获得 ${formatNumber(data.rewards.exp)} 修为`)
-  }
-  if (data.rewards?.spiritStones > 0) {
-    parts.push(`获得 ${formatNumber(data.rewards.spiritStones)} 灵石`)
-  }
-  if (data.rewards?.items?.length) {
-    for (const item of data.rewards.items) {
-      parts.push(`获得 ${item.name}${item.quantity > 1 ? ` ×${item.quantity}` : ''}`)
+    if (d.autoStopped) {
+      autoStopped.value = true
+      isAdventuring.value = false
+      stopTimers()
     }
-  }
-  if (parts.length > 0) {
-    ui.showToast(`历练中 · ${parts.join('，')}`, 'success')
-  }
-
-  // Update character stats
-  if (data.rewards?.exp > 0 && char.value) {
-    char.value.exp += data.rewards.exp
-  }
-  if (data.rewards?.spiritStones > 0 && char.value) {
-    char.value.spiritStones += data.rewards.spiritStones
-  }
+  } catch { /* ignore */ }
 }
 
 async function loadStatus() {
@@ -149,7 +130,7 @@ async function loadStatus() {
       if (d.adventureStartedAt) {
         adventureStartedAt.value = new Date(d.adventureStartedAt).getTime()
       }
-      startTimer()
+      startTimers()
     }
     if (d.autoStopped) {
       autoStopped.value = true
@@ -174,11 +155,11 @@ async function handleStart() {
       adventureLog.value = []
       adventureStartedAt.value = Date.now()
       elapsed.value = 0
-      startTimer()
+      startTimers()
       ui.showToast('踏入尘世 · 开始历练', 'success')
     }
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '开始历练失败', 'error')
+    ui.showToast(e?.message || '开始历练失败', 'error')
   }
 }
 
@@ -188,7 +169,7 @@ async function handleEnd() {
     const res: any = await endAdventure()
     if (res.code === 0) {
       isAdventuring.value = false
-      stopTimer()
+      stopTimers()
       const summary = res.data || {}
       const parts: string[] = []
       if (summary.totalExp > 0) parts.push(`修为 +${formatNumber(summary.totalExp)}`)
@@ -202,27 +183,17 @@ async function handleEnd() {
       await characterStore.fetchCharacter()
     }
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '结束历练失败', 'error')
+    ui.showToast(e?.message || '结束历练失败', 'error')
   }
 }
 
 onMounted(async () => {
   await characterStore.fetchCharacter()
   await loadStatus()
-
-  // Register socket listener
-  const socket = getSocket()
-  if (socket) {
-    socket.on('adventure:event', onAdventureEvent)
-  }
 })
 
 onUnmounted(() => {
-  stopTimer()
-  const socket = getSocket()
-  if (socket) {
-    socket.off('adventure:event', onAdventureEvent)
-  }
+  stopTimers()
 })
 
 function goBack() {
@@ -261,75 +232,97 @@ function goBack() {
         </div>
       </div>
 
-      <!-- ===== NOT ADVENTURING: Start button ===== -->
-      <div v-if="!isAdventuring" class="flex flex-col items-center gap-4 animate-fade-in">
-        <!-- Description -->
-        <div class="rounded-lg p-4 w-full text-center"
-             style="background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.04);">
-          <p class="text-xs text-depth-400 leading-relaxed">
-            踏入尘世，云游四方。<br>
-            随机遭遇各类事件，获得修为、灵石与宝物。<br>
-            单次历练最多持续 8 小时。
-          </p>
+      <!-- ===== NOT ADVENTURING ===== -->
+      <div v-if="!isAdventuring" class="space-y-4 animate-fade-in">
+
+        <!-- 江湖传闻 -->
+        <div class="card relative overflow-hidden">
+          <div class="absolute inset-0 opacity-[0.03] pointer-events-none"
+               style="background: radial-gradient(ellipse at 50% 0%, rgba(110,231,183,0.3) 0%, transparent 60%);"></div>
+          <div class="px-4 py-3 flex items-start gap-2">
+            <span class="text-gold-400/50 text-sm leading-none mt-0.5">◈</span>
+            <p class="text-[11px] text-depth-400 leading-relaxed italic">
+              {{ RUMORS[rumorIndex] }}
+            </p>
+          </div>
         </div>
 
-        <button class="btn-gold text-base px-10 py-3 tracking-wider"
-                :class="{ 'opacity-50 cursor-not-allowed': char?.isCultivating }"
-                :disabled="char?.isCultivating"
-                @click="handleStart">
-          开始历练
-        </button>
+        <!-- 可获之物 -->
+        <div class="card">
+          <div class="px-4 py-3 border-b border-white/[0.04]">
+            <span class="text-xs text-gold-400 font-medium tracking-wider">可 获 之 物</span>
+          </div>
+          <div class="px-4 py-3">
+            <div class="flex flex-wrap gap-3">
+              <div v-for="item in REWARD_PREVIEW" :key="item.name"
+                   class="flex flex-col items-center gap-1 p-2 rounded-lg"
+                   style="border: var(--border-section-strong); width: 68px;">
+                <div class="w-10 h-10 rounded overflow-hidden border-2 bg-cover bg-center bg-white/[0.02]"
+                     :style="{
+                       ...qBorder(item.quality),
+                       backgroundImage: 'url(' + (item.icon || getEquipImage(item.name)) + ')',
+                     }">
+                </div>
+                <span class="text-[9px] text-depth-300 text-center truncate max-w-[64px]">{{ item.name }}</span>
+                <span class="text-[7px] text-depth-500">{{ item.label }}</span>
+              </div>
+            </div>
+            <p class="text-[9px] text-depth-500 text-center mt-3 leading-relaxed">
+              不消耗体力 · 离线亦可累积 · 每10分钟获得一次收益
+            </p>
+          </div>
+        </div>
 
-        <p v-if="char?.isCultivating" class="text-[10px] text-crimson-400">
-          正在修炼中，无法历练
-        </p>
+        <!-- Start Button -->
+        <div class="flex flex-col items-center gap-3 pt-2">
+          <button class="btn-gold text-base px-10 py-3 tracking-wider"
+                  :class="{ 'opacity-50 cursor-not-allowed': char?.isCultivating }"
+                  :disabled="char?.isCultivating"
+                  @click="handleStart">
+            开始历练
+          </button>
+          <p v-if="char?.isCultivating" class="text-[10px] text-crimson-400">
+            正在修炼中，无法历练
+          </p>
+        </div>
       </div>
 
-      <!-- ===== ADVENTURING: Active interface ===== -->
+      <!-- ===== ADVENTURING ===== -->
       <div v-else class="space-y-4 animate-fade-in">
-        <!-- Adventure Log -->
-        <div class="card relative overflow-hidden">
-          <!-- Brush decoration top-left -->
-          <div class="absolute top-0 left-0 w-8 h-8 opacity-10 pointer-events-none"
-               style="background: radial-gradient(ellipse at 0 0, rgba(212,165,116,0.3) 0%, transparent 70%);"></div>
+        <!-- Rewards Overview -->
+        <div class="card">
+          <div class="px-4 py-3">
+            <div class="grid grid-cols-3 gap-4 text-center">
+              <div>
+                <div class="text-xs text-depth-400 mb-1">修为</div>
+                <div class="text-sm text-jade-400 font-medium">+{{ formatNumber(totalExp) }}</div>
+              </div>
+              <div>
+                <div class="text-xs text-depth-400 mb-1">灵石</div>
+                <div class="text-sm text-gold-400 font-medium">+{{ formatNumber(totalStones) }}</div>
+              </div>
+              <div>
+                <div class="text-xs text-depth-400 mb-1">物品</div>
+                <div class="text-sm text-depth-100 font-medium">{{ totalItems }} 件</div>
+              </div>
+            </div>
+          </div>
+        </div>
 
+        <!-- Adventure Log -->
+        <div class="card">
           <div class="px-4 py-3 border-b border-white/[0.04]">
             <span class="text-xs text-gold-400 font-medium tracking-wider">历 练 日 志</span>
           </div>
-
-          <!-- Log entries -->
           <div v-if="adventureLog.length === 0" class="px-4 py-8 text-center">
             <span class="text-xs text-depth-500">云游伊始，静待机缘...</span>
           </div>
           <div v-else class="px-4 py-3 max-h-64 overflow-y-auto" style="scrollbar-width: thin;">
             <div v-for="(entry, idx) in adventureLog" :key="idx"
-                 class="animate-fade-in py-2.5"
+                 class="py-2 text-[11px] text-depth-400 leading-relaxed"
                  :class="idx < adventureLog.length - 1 ? 'border-b border-white/[0.03]' : ''">
-              <!-- Header: time + location -->
-              <div class="flex items-center gap-2 mb-1">
-                <span class="text-[10px] text-jade-400 font-medium bg-jade-400/08 px-1.5 py-0.5 rounded"
-                      style="background: rgba(110,231,183,0.06); border: 1px solid rgba(110,231,183,0.08);">
-                  {{ entry.timeLabel || getTimeLabel(new Date(entry.timestamp)) }}
-                </span>
-                <span class="text-[10px] text-depth-300">{{ entry.location }}</span>
-              </div>
-              <!-- Title -->
-              <div class="text-xs text-depth-100 font-medium mb-0.5">{{ entry.title }}</div>
-              <!-- Description -->
-              <div class="text-[11px] text-depth-400 leading-relaxed">{{ entry.description }}</div>
-              <!-- Rewards -->
-              <div v-if="entry.rewards" class="flex flex-wrap gap-2 mt-1.5">
-                <span v-if="entry.rewards.exp > 0" class="text-[10px] text-jade-400">
-                  修为 +{{ formatNumber(entry.rewards.exp) }}
-                </span>
-                <span v-if="entry.rewards.spiritStones > 0" class="text-[10px] text-gold-400">
-                  灵石 +{{ formatNumber(entry.rewards.spiritStones) }}
-                </span>
-                <span v-for="itemName in entry.rewards.items" :key="itemName"
-                      class="text-[10px] text-jade-300">
-                  {{ itemName }}
-                </span>
-              </div>
+              <span class="text-jade-400/60 mr-1.5">[{{ entry.timeLabel }}]</span>
+              {{ entry.description }}
             </div>
           </div>
         </div>
@@ -342,24 +335,24 @@ function goBack() {
           <div v-if="adventureItems.length === 0" class="px-4 py-8 text-center">
             <span class="text-xs text-depth-500">尚未获得物品</span>
           </div>
-          <div v-else class="px-4 py-3 overflow-x-auto">
-            <div class="flex gap-3 min-w-max pb-2">
+          <div v-else class="px-4 py-3">
+            <div class="flex flex-wrap gap-3">
               <div v-for="(item, idx) in adventureItems" :key="idx"
-                   class="flex flex-col items-center gap-1 p-2 rounded-lg shrink-0 cursor-pointer transition-all duration-200 hover:bg-white/[0.03]"
-                   style="border: 1px solid rgba(255,255,255,0.06); min-width: 70px;"
+                   class="flex flex-col items-center gap-1 p-2 rounded-lg cursor-pointer transition-all duration-200 hover:bg-white/[0.03]"
+                   style="border: var(--border-section-strong); width: 70px;"
                    @click="ui.showToast(`${item.name}${item.quantity > 1 ? ` ×${item.quantity}` : ''}`, 'info')">
-                <div class="w-10 h-10 rounded flex items-center justify-center border-2"
+                <div class="w-10 h-10 rounded overflow-hidden border-2 relative flex items-center justify-center bg-white/[0.02] bg-cover bg-center"
                      :style="{
-                       borderColor: item.quality ? (QUALITY_HEX[item.quality] || 'rgba(255,255,255,0.15)') : 'rgba(255,255,255,0.15)',
-                       background: item.quality ? (QUALITY_HEX[item.quality] + '12' || 'rgba(255,255,255,0.02)') : 'rgba(255,255,255,0.02)',
+                       ...qBorder(item.quality || '白色'),
+                       backgroundImage: 'url(' + getEquipImage(item.name) + ')',
                      }">
-                  <span class="text-[10px] font-bold text-center px-0.5 leading-tight truncate max-w-[90%]"
-                        :style="item.quality ? qualityTextStyle(item.quality) : { color: '#d4d2ce' }">
-                    {{ item.name?.charAt(0) || '?' }}
+                  <span v-if="item.quantity > 1"
+                        class="absolute top-0 right-0 text-[8px] font-bold text-depth-200 z-10 leading-none"
+                        style="text-shadow: 0 0 4px rgba(0,0,0,0.8);">
+                    {{ item.quantity }}
                   </span>
                 </div>
                 <span class="text-[9px] text-depth-300 text-center truncate max-w-[70px]">{{ item.name }}</span>
-                <span v-if="item.quantity > 1" class="text-[8px] text-depth-400">×{{ item.quantity }}</span>
               </div>
             </div>
           </div>
@@ -386,10 +379,9 @@ function goBack() {
 </template>
 
 <style scoped>
-/* Override card gradient for jade variants */
 .card-jade {
   border-color: rgba(110, 231, 183, 0.1);
-  background: linear-gradient(160deg, rgba(17, 17, 24, 0.95) 0%, rgba(10, 10, 15, 0.98) 100%);
+  background: var(--bg-modal-content);
 }
 .card-jade::before {
   background: linear-gradient(180deg, transparent, rgba(110, 231, 183, 0.08), transparent);

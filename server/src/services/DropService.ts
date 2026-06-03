@@ -1,84 +1,155 @@
 import mongoose from 'mongoose';
-import { MAP_CONFIG, MONSTER_CONFIG, EQUIPMENT_SETS, EQUIPMENT_PIECE_NAMES, EQUIPMENT_QUALITIES, EQUIPMENT_ATTR_VARIANCE, PILL_CONFIG, ALL_SKILLS } from '../types/game';
+import { MAP_CONFIG, MONSTER_CONFIG, EQUIPMENT_SETS, EQUIPMENT_PIECE_NAMES, EQUIPMENT_QUALITIES, EQUIPMENT_ATTR_VARIANCE, MAP_SET_THEME, stripSetQuality, ALL_SKILLS, SKILL_ID_MAP, ENCHANT_MATERIALS } from '../types/game';
 import { Equipment, Character, Skill } from '../models';
 import { weightedRandom, rollChance, randomInt, randomAffixValue } from '../utils';
 
-// Pill quality mapping (server-side, matching client PILL_QUALITIES)
-const PILL_QUALITIES: Record<string, string> = {
-  '疏经丹': '白色', '活血丹': '白色',
-  '攻法丹': '绿色', '防法丹': '绿色', '金鼎丹': '绿色',
-  '辟邪丹': '蓝色', '体力丹': '蓝色',
-  '龙涎丹': '紫色', '突破丹': '紫色',
-  '云虚丹': '金色', '浩元丹': '金色',
-  '玄清丹': '红色',
-  '混元丹': '彩色',
-};
-
-// Unique skill IDs for database
-const SKILL_ID_MAP: Record<string, number> = {
-  '玄雷天诀': 1, '焚焱天诀': 2, '太阴冥咒': 3, '玄甲真经': 4,
-  '五气朝元': 5, '吸星大法': 6, '金钟神笈': 7, '回春要术': 8,
-  '化血魔功': 9, '崔金断玉': 10, '万剑朝宗': 11, '法天象地': 12,
-  '破甲秘术': 13, '普渡众仙': 14, '仁心真经': 15, '五色神诀': 16,
-  '御火秘典': 17,
-};
 const ALL_SKILL_NAMES = Object.keys(ALL_SKILLS);
+
+// Herb quality mapping (name → quality color)
+const HERB_QUALITIES: Record<string, string> = {
+  '凝露草': '白色', '青铜叶': '白色',
+  '血玉参': '绿色', '青灵藤': '绿色',
+  '紫纹花': '蓝色', '冰晶草': '蓝色',
+  '千年灵芝': '紫色', '龙须藤': '紫色',
+  '金纹果': '金色', '天元花': '金色',
+  '龙血芝': '红色', '九阳草': '红色',
+  '七彩莲': '彩色', '仙灵果': '彩色',
+};
 
 export class DropService {
   /**
    * Generate battle rewards based on map config
+   * @param options.isSoloMortal - Solo 凡间 mode: white-only drops, reduced rewards, no boss drops
+   * @param options.monsterIds - Only generate rewards for specific monster IDs (used by solo mode for wave 1 only)
    */
-  async generateRewards(characterId: mongoose.Types.ObjectId, mapId: number) {
+  async generateRewards(characterId: mongoose.Types.ObjectId, mapId: number, options?: { isSoloMortal?: boolean; monsterIds?: number[]; fortune?: number }) {
     const mapConfig = MAP_CONFIG.find(m => m.id === mapId);
     if (!mapConfig) throw new Error('Map not found');
 
-    const monsters = MONSTER_CONFIG.filter(m => m.mapId === mapId);
+    const { isSoloMortal, monsterIds } = options || {};
+    const fortune = options?.fortune || 0;
+    // 福缘 multiplier: each point of fortune adds 1% to drop rates
+    const fortuneMult = 1 + fortune / 100;
+
+    // Solo 凡间: only wave 1 monsters generate rewards
+    const monsters = isSoloMortal && monsterIds
+      ? MONSTER_CONFIG.filter(m => monsterIds.includes(m.id))
+      : MONSTER_CONFIG.filter(m => m.mapId === mapId);
+
     const expVariance = (base: number) => Math.max(1, Math.floor(base * (0.75 + Math.random() * 0.5)));
     const stoneVariance = (base: number) => Math.max(1, Math.floor(base * (0.75 + Math.random() * 0.5)));
-    const totalExp = monsters.reduce((sum, m) => sum + expVariance(m.expReward), 0);
-    const totalStones = monsters.reduce((sum, m) => sum + stoneVariance(m.stoneReward), 0);
+    let totalExp = monsters.reduce((sum, m) => sum + expVariance(m.expReward), 0);
+    let totalStones = monsters.reduce((sum, m) => sum + stoneVariance(m.stoneReward), 0);
+
+    // Solo 凡间: further reduce exp and stones
+    if (isSoloMortal) {
+      totalExp = Math.floor(totalExp * 0.6);
+      totalStones = Math.floor(totalStones * 0.6);
+    }
 
     const items: any[] = [];
-    const pillsToAdd: Record<string, number> = {};
+
+    // Solo 凡间: equipment/herbs capped to white-blue, skills white-only
+    const soloEquipQuality: Record<string, number> = { '白色': 0.60, '绿色': 0.30, '蓝色': 0.10 };
+    const soloSkillQuality: Record<string, number> = { '白色': 1.0 };
+    const effectiveQualityRatio = isSoloMortal ? soloEquipQuality : mapConfig.qualityRatio;
+    const effectiveHerbRatio = isSoloMortal ? soloEquipQuality : mapConfig.herbQualityRatio;
+    const effectiveSkillRatio = isSoloMortal ? soloSkillQuality : mapConfig.skillQualityRatio;
+
+    // Cloned mapConfig with overridden quality for generateEquipmentDrop
+    const effectiveMapConfig = isSoloMortal
+      ? { ...mapConfig, qualityRatio: effectiveQualityRatio, herbQualityRatio: effectiveHerbRatio, skillQualityRatio: effectiveSkillRatio }
+      : mapConfig;
 
     for (const monster of monsters) {
       // ── Equipment drop (equipment maps only) ──
-      if (mapConfig.equipDropRate && mapConfig.equipDropRate > 0) {
-        if (rollChance(mapConfig.equipDropRate)) {
-          const equip = await this.generateEquipmentDrop(characterId, mapConfig);
+      if (effectiveMapConfig.equipDropRate && effectiveMapConfig.equipDropRate > 0) {
+        if (rollChance(Math.min(1, effectiveMapConfig.equipDropRate * fortuneMult))) {
+          const equip = await this.generateEquipmentDrop(characterId, effectiveMapConfig);
           if (equip) items.push(equip);
         }
       }
 
-      // ── Pill drop (pill maps only) ──
-      if (mapConfig.pillDropRate && mapConfig.pillDropRate > 0) {
-        if (rollChance(mapConfig.pillDropRate)) {
-          const pill = this.generatePillDrop(mapConfig.pillQualityRatio as Record<string, number>);
-          if (pill) {
-            items.push(pill);
-            pillsToAdd[pill.name] = (pillsToAdd[pill.name] || 0) + pill.quantity;
-          }
+      // ── Herb + 灵泉 + 异火 drop (herb maps only) ──
+      if (effectiveMapConfig.herbDropRate && effectiveMapConfig.herbDropRate > 0) {
+        // 草药掉落
+        if (rollChance(Math.min(1, effectiveMapConfig.herbDropRate * fortuneMult))) {
+          const herb = this.generateHerbDrop(effectiveMapConfig.herbQualityRatio as Record<string, number>);
+          if (herb) items.push(herb);
+        }
+        // 灵泉 8%（solo不掉落）
+        if (!isSoloMortal && rollChance(Math.min(1, 0.08 * fortuneMult))) {
+          items.push({ type: 'material', name: '灵泉', quantity: 1 });
+        }
+        // 异火 5%（solo不掉落）
+        if (!isSoloMortal && rollChance(Math.min(1, 0.05 * fortuneMult))) {
+          items.push({ type: 'material', name: '异火', quantity: 1 });
         }
       }
 
       // ── Skill / 功法 drop (all maps) ──
-      if (mapConfig.skillDropRate && mapConfig.skillDropRate > 0) {
-        if (rollChance(mapConfig.skillDropRate)) {
-          const skill = await this.generateSkillDrop(characterId, mapConfig.skillQualityRatio as Record<string, number>);
+      if (effectiveMapConfig.skillDropRate && effectiveMapConfig.skillDropRate > 0) {
+        if (rollChance(Math.min(1, effectiveMapConfig.skillDropRate * fortuneMult))) {
+          const skill = await this.generateSkillDrop(characterId, effectiveMapConfig.skillQualityRatio as Record<string, number>);
           if (skill) items.push(skill);
         }
       }
-    }
 
-    // Store pill drops in character inventory
-    if (Object.keys(pillsToAdd).length > 0) {
-      const character = await Character.findById(characterId);
-      if (character) {
-        for (const [pillName, qty] of Object.entries(pillsToAdd)) {
-          const current = character.pillInventory?.get(pillName) || 0;
-          character.pillInventory!.set(pillName, current + qty);
+      // ── 挑战书 drop (凡间 maps only, 1% per monster) ──
+      if (effectiveMapConfig.type === '凡间') {
+        if (rollChance(Math.min(1, 0.01 * fortuneMult))) {
+          items.push({
+            type: 'challenge_book',
+            name: '挑战书',
+            quality: '金色',
+            quantity: 1,
+          });
         }
-        await character.save();
+      }
+
+      // ── Boss 附魔材料掉落 (仅波次 3 的怪物, solo 凡间无boss) ──
+      if (!isSoloMortal) {
+        const bossWaveIds = mapConfig.waves?.[3] || [];
+        if (bossWaveIds.includes(monster.id)) {
+          const enchantMat = ENCHANT_MATERIALS.find(m => m.bossId === monster.id);
+          if (enchantMat && rollChance(Math.min(1, 0.5 * fortuneMult))) {
+            items.push({
+              type: 'material',
+              name: enchantMat.materialName,
+              quantity: 1,
+            });
+          }
+        }
+      }
+
+      // ── 圣墟专属掉落 ──
+      if (effectiveMapConfig.type === '圣墟') {
+        // 天界令牌 1%
+        if (rollChance(Math.min(1, 0.01 * fortuneMult))) {
+          items.push({ type: 'material', name: '天界令牌', quantity: 1 });
+        }
+        // 功法残卷 5%
+        if (rollChance(Math.min(1, 0.05 * fortuneMult))) {
+          const qty = 1 + Math.floor(Math.random() * 3);
+          items.push({ type: 'material', name: '功法残卷', quantity: qty });
+        }
+        // 天机密令 3%
+        if (rollChance(Math.min(1, 0.03 * fortuneMult))) {
+          items.push({ type: 'material', name: '天机密令', quantity: 1 });
+        }
+        // 仙界令牌 2%
+        if (rollChance(Math.min(1, 0.02 * fortuneMult))) {
+          items.push({ type: 'material', name: '仙界令牌', quantity: 1 });
+        }
+        // 挑战书 2%
+        if (rollChance(Math.min(1, 0.02 * fortuneMult))) {
+          items.push({
+            type: 'challenge_book',
+            name: '挑战书',
+            quality: '金色',
+            quantity: 1,
+          });
+        }
       }
     }
 
@@ -90,22 +161,23 @@ export class DropService {
   }
 
   /**
-   * Generate a pill drop with quality filtered by the map's pill quality ratio
+   * Generate a herb drop with quality filtered by the map's herb quality ratio.
+   * Also drops 灵泉 and 异火 as bonus materials.
    */
-  public generatePillDrop(qualityRatio: Record<string, number>): { type: string; name: string; quality: string; quantity: number } | null {
-    const rolledQuality = this.rollQuality(qualityRatio as Record<string, number>);
+  public generateHerbDrop(qualityRatio: Record<string, number>): { type: string; name: string; quality: string; quantity: number } | null {
+    const rolledQuality = this.rollQuality(qualityRatio);
 
-    // Find pills that match the rolled quality
-    const matchingPills = Object.entries(PILL_QUALITIES)
+    // Find herbs that match the rolled quality
+    const matchingHerbs = Object.entries(HERB_QUALITIES)
       .filter(([, q]) => q === rolledQuality)
       .map(([name]) => name);
 
-    if (matchingPills.length === 0) return null;
+    if (matchingHerbs.length === 0) return null;
 
-    const pillName = matchingPills[randomInt(0, matchingPills.length - 1)];
+    const herbName = matchingHerbs[randomInt(0, matchingHerbs.length - 1)];
     return {
-      type: 'pill',
-      name: pillName,
+      type: 'material',
+      name: herbName,
       quality: rolledQuality,
       quantity: 1,
     };
@@ -114,7 +186,7 @@ export class DropService {
   /**
    * Generate a skill/功法 drop with quality determined by the map's skill quality ratio
    */
-  public async generateSkillDrop(characterId: mongoose.Types.ObjectId, qualityRatio: Record<string, number>): Promise<{ type: string; name: string; quality: string; quantity: number } | null> {
+  public async generateSkillDrop(characterId: mongoose.Types.ObjectId, qualityRatio: Record<string, number>): Promise<{ type: string; name: string; quality: string; quantity: number; skillId?: string } | null> {
     const rolledQuality = this.rollQuality(qualityRatio);
     const skillName = ALL_SKILL_NAMES[randomInt(0, ALL_SKILL_NAMES.length - 1)];
     const skillId = SKILL_ID_MAP[skillName];
@@ -132,6 +204,7 @@ export class DropService {
       name: skillName,
       quality: rolledQuality,
       quantity: 1,
+      skillId: String(skillId),
     };
   }
 
@@ -141,7 +214,7 @@ export class DropService {
   async generateEquipmentDrop(characterId: mongoose.Types.ObjectId, mapConfig: any) {
     const quality = this.rollQuality(mapConfig.qualityRatio);
 
-    const setConfig = EQUIPMENT_SETS[this.getSetNameForQuality(quality)];
+    const setConfig = EQUIPMENT_SETS[this.getSetNameForQuality(quality, mapConfig)];
     if (!setConfig) return null;
 
     const slots = Object.keys(setConfig.slots);
@@ -155,13 +228,14 @@ export class DropService {
     const slotIndex = ['武器', '头部', '胸部', '手部', '腿部', '脚部', '法器', '披风'].indexOf(slotKey);
 
     // Use canonical piece name from EQUIPMENT_PIECE_NAMES (e.g. "木剑" not "粗布武器")
-    const pieceName = EQUIPMENT_PIECE_NAMES[setConfig.name]?.[slotKey]
-      || `${setConfig.name.replace('套装', '')}${slotName}`;
+    const baseSetName = stripSetQuality(setConfig.name);
+    const pieceName = EQUIPMENT_PIECE_NAMES[baseSetName]?.[slotKey]
+      || `${baseSetName.replace('套装', '')}${slotName}`;
 
     const baseAttr = this.randomizeBaseAttr(setConfig.slots[slotKey], quality);
 
     const affixes: { type: string; value: number }[] = [];
-    const affixPool = ['气血上限', '普攻伤害', '技能伤害', '防御', '暴击率', '暴击伤害', '闪避', '攻击速度'];
+    const affixPool = ['气血上限', '普攻伤害', '技能伤害', '防御', '暴击率', '暴击伤害', '闪避', '攻击速度', '生命偷取', '免疫控制', '格挡', '反震', '穿透', '治疗加深'];
     const usedTypes = new Set<string>();
 
     for (let i = 0; i < setConfig.affixCount; i++) {
@@ -172,8 +246,8 @@ export class DropService {
       usedTypes.add(affixType);
       let value = randomAffixValue(setConfig.affixRange);
 
-      if (affixType === '暴击率' || affixType === '闪避') {
-        value = Math.round(value / 10);
+      if (affixType === '暴击率' || affixType === '闪避' || affixType === '生命偷取' || affixType === '免疫控制' || affixType === '格挡' || affixType === '反震' || affixType === '穿透' || affixType === '治疗加深') {
+        value = Math.max(1, Math.round(value / 10));
       }
 
       affixes.push({ type: affixType, value });
@@ -205,17 +279,10 @@ export class DropService {
     return weightedRandom(ratioMap);
   }
 
-  private getSetNameForQuality(quality: string): string {
-    const mapping: Record<string, string> = {
-      '白色': '粗布套装',
-      '绿色': '青铜套装',
-      '蓝色': '精钢套装',
-      '紫色': '玄铁套装',
-      '金色': '灵玉套装',
-      '红色': '天罡套装',
-      '彩色': '混沌套装',
-    };
-    return mapping[quality] || '粗布套装';
+  private getSetNameForQuality(quality: string, mapConfig: any): string {
+    // Each equipment-dropping map is fixed to one set theme
+    const theme = MAP_SET_THEME[mapConfig.id] || '粗布套装';
+    return `${theme}·${quality}`;
   }
 
   /**

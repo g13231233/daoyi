@@ -6,6 +6,7 @@ export interface ISkill extends Document {
   skillName: string;
   rarity: string;
   quantity: number;
+  locked: boolean;
 }
 
 const SkillSchema = new Schema<ISkill>(
@@ -32,6 +33,10 @@ const SkillSchema = new Schema<ISkill>(
       type: Number,
       default: 1,
       min: 1,
+    },
+    locked: {
+      type: Boolean,
+      default: false,
     },
   },
   {

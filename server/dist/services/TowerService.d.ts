@@ -10,6 +10,11 @@ interface TowerMonsterConfig {
     critRate: number;
     critDmg: number;
     dodge: number;
+    hit?: number;
+    block?: number;
+    thorns?: number;
+    lifeSteal?: number;
+    penetrate?: number;
     minRarity: string;
     maxRarity: string;
     passives: string[];
@@ -41,12 +46,24 @@ export declare class TowerService {
             attack: number;
             skill: number;
             defense: number;
-            passives: string[];
-            rarity: string;
             speed: number;
             critRate: number;
-            critDmg: number;
             dodge: number;
+            passives: string[];
+            activeSkill: {
+                name: string;
+                rarity: string;
+            };
+            rarity: string;
+            critDmg: number;
+            hit: number;
+            block: number;
+            thorns: number;
+            lifeSteal: number;
+            fortune: number;
+            controlImmune: number;
+            penetrate: number;
+            healAmplify: number;
             expReward: number;
             stoneReward: number;
         }[];
@@ -58,6 +75,11 @@ export declare class TowerService {
     }>;
     private pickPassives;
     private getFloorRewards;
+    /**
+     * Apply floor-dependent stat scaling and advanced stat injection
+     * Called after buildMonsterState to add progressive difficulty
+     */
+    private applyFloorScaling;
     startFloor(characterId: mongoose.Types.ObjectId, floor: number): Promise<{
         player: PlayerBattleState;
         monsters: MonsterState[];
@@ -74,6 +96,7 @@ export declare class TowerService {
         floor: number;
         nextFloor: number;
         rewards: {
+            jade: number;
             exp: number;
             spiritStones: number;
             bonusExp: number;

@@ -3,15 +3,17 @@ import { Attribute, Character, Equipment, Skill, SkillScheme } from '../models';
 import { AppError } from '../middleware';
 import { PILL_CONFIG, REALM_CONFIG, getExpRequired, ALL_SKILLS } from '../types/game';
 import { attributeService } from './AttributeService';
+import { sectService } from './SectService';
 
-const BAG_EXPAND_COSTS = [100, 150, 220, 330, 500, 750, 1120, 1680, 2520, 3780];
+const BAG_EXPAND_COSTS = [1000, 1500, 2200, 3300, 5000, 7500, 11200, 16800, 25200, 37800];
+const BAG_EXPAND_CARBON_COSTS = [5, 8, 12, 18, 27, 40, 60, 90, 135, 200];
+const PILL_DAILY_LIMIT = 10;
 
 export class BagService {
   /**
    * Get bag contents
    */
   async getBag(characterId: mongoose.Types.ObjectId, character?: any) {
-    // Only return unequipped items — equipped ones live on the equipment bar
     const equipment = await Equipment.find({ characterId, isEquipped: false }).sort({ createdAt: -1 });
 
     if (!character) {
@@ -19,44 +21,40 @@ export class BagService {
     }
 
     const skills = await Skill.find({ characterId });
-    // 统计各功法在「所有方案」+「当前已装备」中的总数量（同一个 _id 可能出现在多个方案）
     const allSchemes = await SkillScheme.find({ characterId });
-    const countByKey: Record<string, number> = {};
 
-    for (const s of allSchemes) {
-      const schemeSkills = await Skill.find({ _id: { $in: s.skillIds }, characterId });
-      for (const sk of schemeSkills) {
-        const key = `${sk.skillName}|${sk.rarity}`;
-        countByKey[key] = (countByKey[key] || 0) + 1;
+    // Track per-skill-ID usage count (fixes countByKey bug: duplicate skills with same name/rarity)
+    const usedById: Record<string, number> = {};
+    for (const scheme of allSchemes) {
+      for (const sid of scheme.skillIds) {
+        const key = sid.toString();
+        usedById[key] = (usedById[key] || 0) + 1;
       }
     }
     if (character?.equippedSkills?.length) {
       const equippedInSchemes = new Set(allSchemes.flatMap(s => s.skillIds.map((id: any) => id.toString())));
-      const activeSkillDocs = await Skill.find({ _id: { $in: character.equippedSkills }, characterId });
-      for (const sk of activeSkillDocs) {
-        // 只计入 equippedSkills 中未被方案保存的部分（装备了但尚未保存方案）
-        if (equippedInSchemes.has(sk._id.toString())) continue;
-        const key = `${sk.skillName}|${sk.rarity}`;
-        countByKey[key] = (countByKey[key] || 0) + 1;
+      for (const eid of character.equippedSkills) {
+        const key = eid.toString();
+        if (equippedInSchemes.has(key)) continue;
+        usedById[key] = (usedById[key] || 0) + 1;
       }
     }
 
-    // 计算剩余数量：quantity - 已装备数，剩余 > 0 才显示
     const unequippedSkills = skills.filter(s => {
-      const key = `${s.skillName}|${s.rarity}`;
-      const used = countByKey[key] || 0;
+      const id = s._id.toString();
+      const used = usedById[id] || 0;
       const remaining = s.quantity - used;
       return remaining > 0;
     }).map(s => {
       const doc = s.toObject();
-      const key = `${s.skillName}|${s.rarity}`;
-      doc.quantity = s.quantity - (countByKey[key] || 0);
-      const config = (ALL_SKILLS as any)[s.skillName];
-      doc.skillType = config?.type || '';
+      const id = s._id.toString();
+      const used = usedById[id] || 0;
+      doc.quantity = s.quantity - used;
+      const cfg = (ALL_SKILLS as any)[s.skillName];
+      (doc as any).skillType = (cfg as any)?.type || '';
       return doc;
     });
 
-    // Pill inventory from Character model
     const pillInventory: Record<string, number> = {};
     let pillTotal = 0;
     if (character?.pillInventory) {
@@ -66,10 +64,8 @@ export class BagService {
       }
     }
 
-    // Each unique pill/material/item type takes 1 slot (stackable up to 9999)
     const pillSlots = character?.pillInventory?.size || 0;
 
-    // Material inventory (boss drops etc.)
     const materialInventory: Record<string, number> = {};
     if (character?.materialInventory) {
       for (const [name, qty] of character.materialInventory) {
@@ -80,19 +76,25 @@ export class BagService {
     const now = Date.now()
     const activeBuffs = (character?.pillBuffs || [])
       .filter((b: any) => new Date(b.expiresAt).getTime() > now)
-      .map(b => ({
+      .map((b: any) => ({
         ...(b._doc || b),
         remainingMs: new Date(b.expiresAt).getTime() - now,
       }))
 
+    const expandIndex = character?.bagExpandCount || 0;
+    const nextExpandCost = expandIndex < BAG_EXPAND_COSTS.length ? BAG_EXPAND_COSTS[expandIndex] : null;
+    const nextExpandCarbonCost = expandIndex < BAG_EXPAND_CARBON_COSTS.length ? BAG_EXPAND_CARBON_COSTS[expandIndex] : null;
+
     return {
       capacity: character?.bagCapacity || 100,
-      usedCount: equipment.length + unequippedSkills.length + pillSlots,
+      usedCount: equipment.length + unequippedSkills.length + pillSlots + (character?.materialInventory?.size || 0),
       equipment,
       skills: unequippedSkills,
       pills: pillInventory,
       materialInventory,
       activeBuffs,
+      nextExpandCost,
+      nextExpandCarbonCost,
     };
   }
 
@@ -113,11 +115,16 @@ export class BagService {
     }
 
     const cost = BAG_EXPAND_COSTS[expandIndex];
+    const carbonCost = BAG_EXPAND_CARBON_COSTS[expandIndex];
     if (character.spiritStones < cost) {
       throw new AppError(9002, '灵石不足');
     }
+    if ((character.carbon || 0) < carbonCost) {
+      throw new AppError(4006, `灵铁不足，需要 ${carbonCost} 灵铁`);
+    }
 
     character.spiritStones -= cost;
+    character.carbon = (character.carbon || 0) - carbonCost;
     character.bagCapacity += 10;
     character.bagExpandCount += 1;
     await character.save();
@@ -125,12 +132,14 @@ export class BagService {
     return {
       newCapacity: character.bagCapacity,
       cost,
+      carbonCost,
       remainingStones: character.spiritStones,
+      remainingCarbon: character.carbon,
     };
   }
 
   /**
-   * Use an item (pill)
+   * Use an item (pill) — validates before deducting
    */
   async useItem(characterId: mongoose.Types.ObjectId, itemType: string, itemId: string, quantity: number = 1) {
     const character = await Character.findById(characterId);
@@ -140,17 +149,32 @@ export class BagService {
       const pillConfig = PILL_CONFIG[itemId];
       if (!pillConfig) throw new AppError(1005, '物品不存在');
 
-      // Check and deduct pill from inventory before applying effect
+      // Check quantity before any deduction
       const currentQty = character.pillInventory?.get(itemId) || 0;
       if (currentQty < quantity) {
         throw new AppError(1005, '丹药数量不足');
       }
+
+      // 突破丹 — reject early
+      if (pillConfig.type === '特殊') {
+        throw new AppError(1006, '突破丹请在突破界面使用');
+      }
+
+      // 体力丹 — validate daily limit before deducting
+      if (pillConfig.effect?.staminaGain) {
+        if ((character.staminaPillUsed || 0) + quantity > PILL_DAILY_LIMIT) {
+          throw new AppError(9003, `每日体力丹使用次数已达上限 (${PILL_DAILY_LIMIT}颗)`);
+        }
+      }
+
+      // All validation passed → deduct item
       if (currentQty <= quantity) {
         character.pillInventory!.delete(itemId);
       } else {
         character.pillInventory!.set(itemId, currentQty - quantity);
       }
 
+      // Apply effects
       switch (pillConfig.type) {
         case '即时': {
           await this.applyInstantPill(character, pillConfig, quantity);
@@ -160,14 +184,14 @@ export class BagService {
           await this.applyContinuousPill(character, pillConfig, quantity);
           break;
         }
-        case '特殊': {
-          // 突破丹 - handled in breakthrough flow; restore deducted pill
-          character.pillInventory!.set(itemId, currentQty);
-          throw new AppError(1006, '突破丹请在突破界面使用');
-        }
       }
 
       await character.save();
+
+      // 宗门每日任务：丹药服食
+      if (character.sectId) {
+        sectService.updateMissionProgress(characterId, 'daily', 7, 1).catch(() => {});
+      }
 
       // Recalc attributes if buffs changed
       if (pillConfig.type === '持续') {
@@ -192,44 +216,35 @@ export class BagService {
       character.currentHp = Math.min(character.maxHp || 100, (character.currentHp || character.maxHp || 100) + healAmount);
     }
 
-    // Exp gain
+    // Exp gain with realm scaling
     if (e.expGain) {
-      character.exp += e.expGain * quantity;
+      const realmCfg = REALM_CONFIG.find(r => r.name === character.realm);
+      const realmIdx = realmCfg ? REALM_CONFIG.indexOf(realmCfg) : 0;
+      const realmMult = 1 + realmIdx * 0.5;
+      character.exp += Math.floor(e.expGain * realmMult * quantity);
     }
 
-    // Stamina gain (体力丹)
+    // Stamina gain — validation done in useItem before deduction
     if (e.staminaGain) {
-      // Check daily limit
-      if ((character.staminaPillUsed || 0) + quantity > 10) {
-        throw new AppError(9003, '每日体力丹使用次数已达上限 (10颗)');
-      }
       character.staminaPillUsed = (character.staminaPillUsed || 0) + quantity;
-      character.stamina = Math.min(character.maxStamina || 1000, character.stamina + e.staminaGain * quantity);
+      character.stamina = Math.min(character.maxStamina || 200, character.stamina + e.staminaGain * quantity);
     }
 
-    // Shield (金鼎丹)
-    if (e.shieldPct) {
-      character.shield = Math.floor((character.maxHp || 100) * e.shieldPct * quantity);
-    }
-
-    // HP cost + exp tradeoff (辟邪丹)
-    if (e.hpCostPct && e.expGain) {
-      const hpCost = Math.floor((character.currentHp || character.maxHp || 100) * e.hpCostPct);
-      character.currentHp = Math.max(1, (character.currentHp || character.maxHp || 100) - hpCost);
-      character.exp += e.expGain;
-    }
-
-    // Exp to next level (玄清丹)
+    // Exp to next level
     if (e.expToNext) {
       const realmConfig = REALM_CONFIG.find(r => r.name === character.realm);
       if (realmConfig) {
         const expNeeded = getExpRequired(realmConfig.baseExp, character.realmLevel);
-        const currentExp = character.exp || 0;
-        character.exp = Math.max(character.exp, expNeeded); // fill to exactly the required amount
+        const fillAmount = Math.floor(expNeeded * e.expToNext);
+        if (e.expToNext < 1) {
+          character.exp = Math.max(character.exp, Math.min(expNeeded, (character.exp || 0) + fillAmount));
+        } else {
+          character.exp = Math.max(character.exp, expNeeded);
+        }
       }
     }
 
-    // Permanent max HP increase (混元丹)
+    // Permanent max HP increase
     if (e.maxHpPermanentPct) {
       const hpIncrease = Math.floor((character.maxHp || 100) * e.maxHpPermanentPct);
       character.maxHp = (character.maxHp || 100) + hpIncrease;
@@ -242,18 +257,15 @@ export class BagService {
    */
   private async applyContinuousPill(character: any, pillConfig: any, quantity: number) {
     const now = new Date();
-    const durationMs = (pillConfig.duration || 3600) * 1000; // default 1 hour
+    const durationMs = (pillConfig.duration || 3600) * 1000;
 
-    // Check if buff already exists, extend duration
     const existingBuff = character.pillBuffs?.find((b: any) => b.pillId === pillConfig.name);
 
     if (existingBuff) {
-      // Extend duration
       const remaining = Math.max(0, existingBuff.expiresAt.getTime() - now.getTime());
       const extension = durationMs * quantity;
       existingBuff.expiresAt = new Date(now.getTime() + remaining + extension);
     } else {
-      // Add new buff
       if (!character.pillBuffs) character.pillBuffs = [];
       character.pillBuffs.push({
         pillId: pillConfig.name,
@@ -274,10 +286,8 @@ export class BagService {
     const attrs = await Attribute.findOne({ characterId });
     if (!attrs) return;
 
-    // Reset pill buffs
-    attrs.pillBuff = { expBoost: 0, hpRegen: 0, attackBoost: 0, defenseBoost: 0 };
+    attrs.pillBuff = { expBoost: 0, hpRegen: 0, attackBoost: 0, defenseBoost: 0, skillBoost: 0, allStatsBoostPct: 0 };
 
-    // Apply active buffs
     const now = new Date();
     const activeBuffs = (character.pillBuffs || []).filter((b: any) => b.expiresAt > now);
 
@@ -287,19 +297,62 @@ export class BagService {
       if (e.hpRegen) attrs.pillBuff.hpRegen = Math.max(attrs.pillBuff.hpRegen, e.hpRegen);
       if (e.attackBoost) attrs.pillBuff.attackBoost = Math.max(attrs.pillBuff.attackBoost, e.attackBoost);
       if (e.defenseBoost) attrs.pillBuff.defenseBoost = Math.max(attrs.pillBuff.defenseBoost, e.defenseBoost);
-      // skillBoost maps to attackBoost for damage buff
-      if ((e as any).skillBoost) attrs.pillBuff.attackBoost = Math.max(attrs.pillBuff.attackBoost, (e as any).skillBoost);
+      if ((e as any).skillBoost) attrs.pillBuff.skillBoost = Math.max(attrs.pillBuff.skillBoost, (e as any).skillBoost);
+      if ((e as any).allStatsBoostPct) attrs.pillBuff.allStatsBoostPct = Math.max(attrs.pillBuff.allStatsBoostPct, (e as any).allStatsBoostPct);
     }
 
-    // Clean up expired buffs
     character.pillBuffs = activeBuffs;
     await character.save();
     await attrs.save();
   }
 
-  /**
-   * Get active pill buffs for a character
-   */
+  async ensureBagSpace(characterId: mongoose.Types.ObjectId, newSlots: number = 1): Promise<void> {
+    const { usedCount, capacity } = await this.getBagUsage(characterId);
+    if (usedCount + newSlots > capacity) {
+      throw new AppError(9001, '背包空间不足，请先整理包裹');
+    }
+  }
+
+  async getBagUsage(characterId: mongoose.Types.ObjectId): Promise<{ usedCount: number; capacity: number }> {
+    const character = await Character.findById(characterId);
+    if (!character) throw new AppError(2004, '角色不存在');
+
+    const [equipCount, skills, allSchemes] = await Promise.all([
+      Equipment.countDocuments({ characterId, isEquipped: false }),
+      Skill.find({ characterId }),
+      SkillScheme.find({ characterId }),
+    ]);
+
+    const usedById: Record<string, number> = {};
+    const schemeIds = new Set<string>();
+    for (const scheme of allSchemes) {
+      for (const sid of scheme.skillIds) {
+        const key = sid.toString();
+        usedById[key] = (usedById[key] || 0) + 1;
+        schemeIds.add(key);
+      }
+    }
+
+    const skillCount = skills.filter(s => {
+      const id = s._id.toString();
+      let remaining = s.quantity - (usedById[id] || 0);
+      if (remaining > 0 && character.equippedSkills?.length) {
+        const directlyEquipped = character.equippedSkills.some((eid: any) => eid.toString() === id);
+        if (directlyEquipped && !schemeIds.has(id)) {
+          remaining -= 1;
+        }
+      }
+      return remaining > 0;
+    }).length;
+
+    return {
+      usedCount: equipCount + skillCount
+        + (character.pillInventory?.size || 0)
+        + (character.materialInventory?.size || 0),
+      capacity: character.bagCapacity || 100,
+    };
+  }
+
   async getActiveBuffs(characterId: mongoose.Types.ObjectId) {
     const character = await Character.findById(characterId);
     if (!character) return [];
@@ -313,92 +366,6 @@ export class BagService {
       }));
   }
 
-  /**
-   * Decompose a pill into 天机密令
-   */
-  async decomposePill(characterId: mongoose.Types.ObjectId, pillName: string) {
-    const character = await Character.findById(characterId);
-    if (!character) throw new AppError(2004, '角色不存在');
-
-    // Check if pill exists in inventory
-    const currentQty = character.pillInventory?.get(pillName) || 0;
-    if (currentQty < 1) {
-      throw new AppError(1005, '丹药数量不足');
-    }
-
-    // 突破丹 cannot be decomposed
-    if (pillName === '突破丹') {
-      throw new AppError(1006, '突破丹无法分解');
-    }
-
-    // Define pill tiers
-    const normalPills = ['云虚丹', '体力丹', '活血丹'];
-    const mediumPills = ['龙涎丹', '疏经丹', '金鼎丹'];
-    const highPills = ['攻法丹', '防法丹', '辟邪丹'];
-    const rarePills = ['浩元丹'];
-    const legendaryPills = ['玄清丹'];
-    const mythicPills = ['混元丹'];
-
-    let baseChance: number;
-    let baseQuantity: number;
-    let quantityRange: number;
-
-    if (normalPills.includes(pillName)) {
-      baseChance = 0.15;
-      baseQuantity = 1;
-      quantityRange = 0;
-    } else if (mediumPills.includes(pillName)) {
-      baseChance = 0.30;
-      baseQuantity = 1;
-      quantityRange = 0;
-    } else if (highPills.includes(pillName)) {
-      baseChance = 0.45;
-      baseQuantity = 1;
-      quantityRange = 1; // 1-2
-    } else if (rarePills.includes(pillName)) {
-      baseChance = 0.60;
-      baseQuantity = 2;
-      quantityRange = 0;
-    } else if (legendaryPills.includes(pillName)) {
-      baseChance = 0.80;
-      baseQuantity = 3;
-      quantityRange = 0;
-    } else if (mythicPills.includes(pillName)) {
-      baseChance = 0.90;
-      baseQuantity = 5;
-      quantityRange = 2; // 5-7
-    } else {
-      throw new AppError(1005, '未知丹药');
-    }
-
-    // Deduct pill from inventory (before roll — always consumed)
-    if (currentQty <= 1) {
-      character.pillInventory!.delete(pillName);
-    } else {
-      character.pillInventory!.set(pillName, currentQty - 1);
-    }
-    character.markModified('pillInventory');
-
-    // Roll for success
-    const success = Math.random() < baseChance;
-    let obtainedTokens = 0;
-
-    if (success) {
-      obtainedTokens = baseQuantity + (quantityRange > 0 ? Math.floor(Math.random() * (quantityRange + 1)) : 0);
-      const currentTokens = character.pillInventory?.get('天机密令') || 0;
-      character.pillInventory!.set('天机密令', currentTokens + obtainedTokens);
-      character.markModified('pillInventory');
-    }
-
-    await character.save();
-
-    return {
-      decomposed: true,
-      pillName,
-      success,
-      obtainedTokens,
-    };
-  }
 }
 
 export const bagService = new BagService();

@@ -15,6 +15,17 @@ class EnhanceController {
             next(error);
         }
     }
+    async inherit(req, res, next) {
+        try {
+            const characterId = (await (0, utils_1.requireCharacter)(req.user.userId))._id;
+            const { fromEquipmentId, toEquipmentId } = req.body;
+            const result = await services_1.enhanceService.inherit(characterId, fromEquipmentId, toEquipmentId);
+            res.json({ code: 0, message: `继承成功，强化等级已转移至新装备`, data: result });
+        }
+        catch (error) {
+            next(error);
+        }
+    }
 }
 exports.EnhanceController = EnhanceController;
 exports.enhanceController = new EnhanceController();

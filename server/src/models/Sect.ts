@@ -11,8 +11,12 @@ export interface ISect extends Document {
   declaration: string;
   facilities: {
     spiritualVein: number;
-    guardianArray: number;
-    scripturePavilion: number;
+  };
+  workshop: {
+    decomposition: { level: number; price: number };  // 化灵台
+    synthesis: { level: number; price: number };      // 凝宝坛
+    enhance: { level: number; price: number };        // 淬灵鼎
+    enchant: { level: number; price: number };        // 绘符案
   };
   maxMembers: number;
   pendingApplications: mongoose.Types.ObjectId[];
@@ -45,8 +49,12 @@ const SectSchema = new Schema<ISect>(
     declaration: { type: String, default: '', maxlength: 100 },
     facilities: {
       spiritualVein: { type: Number, default: 1, min: 1, max: 10 },
-      guardianArray: { type: Number, default: 1, min: 1, max: 10 },
-      scripturePavilion: { type: Number, default: 1, min: 1, max: 10 },
+    },
+    workshop: {
+      decomposition: { level: { type: Number, default: 1, min: 1, max: 10 }, price: { type: Number, default: 100 } },
+      synthesis: { level: { type: Number, default: 1, min: 1, max: 10 }, price: { type: Number, default: 200 } },
+      enhance: { level: { type: Number, default: 1, min: 1, max: 10 }, price: { type: Number, default: 300 } },
+      enchant: { level: { type: Number, default: 1, min: 1, max: 10 }, price: { type: Number, default: 500 } },
     },
     maxMembers: { type: Number, default: 15 },
     pendingApplications: [{ type: Schema.Types.ObjectId, ref: 'Character' }],

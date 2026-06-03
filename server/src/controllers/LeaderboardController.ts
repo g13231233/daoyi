@@ -12,6 +12,10 @@ export class LeaderboardController {
         result = await leaderboardService.getTowerRanking();
       } else if (type === 'power') {
         result = await leaderboardService.getPowerRanking();
+      } else if (type === 'sect') {
+        result = await leaderboardService.getSectRanking();
+      } else if (type === 'arena') {
+        result = await leaderboardService.getArenaRanking();
       } else {
         result = await leaderboardService.getCultivationRanking();
       }

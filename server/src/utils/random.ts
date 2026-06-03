@@ -1,7 +1,7 @@
 /**
  * Calculate actual damage using the game formula:
- * Physical damage = attackDamage × (100 / (100 + targetDefense))
- * Skill damage = skillDamage × skillMultiplier × (100 / (100 + targetDefense))
+ * Physical damage = attackDamage × (300 / (300 + targetDefense))
+ * Skill damage = skillDamage × skillMultiplier × (300 / (300 + targetDefense))
  * Crit damage = damage × critDamageMultiplier
  */
 export function calculateDamage(
@@ -12,7 +12,7 @@ export function calculateDamage(
   critDamage: number = 1.5,
 ): { damage: number; isCrit: boolean } {
   const baseDamage = attackerAttack * skillMultiplier;
-  const actualDamage = baseDamage * (100 / (100 + targetDefense));
+  const actualDamage = baseDamage * (300 / (300 + targetDefense));
 
   if (isCrit) {
     return { damage: Math.max(1, Math.floor(actualDamage * critDamage)), isCrit: true };

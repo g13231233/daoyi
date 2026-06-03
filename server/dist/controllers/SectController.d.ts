@@ -24,16 +24,28 @@ declare class SectController {
     logs(req: Request, res: Response, next: NextFunction): Promise<void>;
     impeach(req: Request, res: Response, next: NextFunction): Promise<void>;
     voteImpeach(req: Request, res: Response, next: NextFunction): Promise<void>;
-    beast(req: Request, res: Response, next: NextFunction): Promise<void>;
-    challengeBeast(req: Request, res: Response, next: NextFunction): Promise<void>;
-    beastRankings(req: Request, res: Response, next: NextFunction): Promise<void>;
-    warSignup(req: Request, res: Response, next: NextFunction): Promise<void>;
-    warStatus(req: Request, res: Response, next: NextFunction): Promise<void>;
+    shopList(req: Request, res: Response, next: NextFunction): Promise<void>;
+    buyShopItem(req: Request, res: Response, next: NextFunction): Promise<void>;
     leaderboard(req: Request, res: Response, next: NextFunction): Promise<void>;
-    exchangeSkill(req: Request, res: Response, next: NextFunction): Promise<void>;
-    meditate(req: Request, res: Response, next: NextFunction): Promise<void>;
-    sutraDraw(req: Request, res: Response, next: NextFunction): Promise<void>;
     mySect(req: Request, res: Response, next: NextFunction): Promise<void>;
+    /** 工坊信息 */
+    workshopInfo(req: Request, res: Response, next: NextFunction): Promise<void>;
+    /** 设置工坊价格（仅宗主） */
+    workshopSetPrice(req: Request, res: Response, next: NextFunction): Promise<void>;
+    /** 升级工坊设施（仅宗主） */
+    workshopUpgrade(req: Request, res: Response, next: NextFunction): Promise<void>;
+    /** 化灵台 - 分解装备 */
+    workshopDecompose(req: Request, res: Response, next: NextFunction): Promise<void>;
+    /** 凝宝坛 - 合成功法（单次） */
+    workshopSynthesize(req: Request, res: Response, next: NextFunction): Promise<void>;
+    /** 凝宝坛 - 一键合成（勾选功法批量合成） */
+    workshopBatchSynthesize(req: Request, res: Response, next: NextFunction): Promise<void>;
+    /** 淬灵鼎 - 强化装备 */
+    workshopEnhance(req: Request, res: Response, next: NextFunction): Promise<void>;
+    /** 绘符案 - 获取附魔材料列表 */
+    workshopEnchantMaterials(req: Request, res: Response, next: NextFunction): Promise<void>;
+    /** 绘符案 - 附魔装备 */
+    workshopEnchant(req: Request, res: Response, next: NextFunction): Promise<void>;
 }
 export declare const sectController: SectController;
 export {};

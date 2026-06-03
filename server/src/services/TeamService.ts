@@ -23,6 +23,14 @@ export class TeamService {
     const mapConfig = MAP_CONFIG.find(m => m.id === mapId);
     if (!mapConfig) throw new AppError(8002, '地图不存在');
 
+    // 圣墟额外检查——创建者需有令牌
+    if (mapConfig.type === '圣墟') {
+      const character = await Character.findById(characterId);
+      if (!character || !character.heavenTokens || character.heavenTokens < 1) {
+        throw new AppError(8009, '仙界令牌不足，挑战圣墟需要 1 个仙界令牌');
+      }
+    }
+
     const team = new TeamRoom({
       mapId,
       leaderId: characterId,
@@ -105,6 +113,13 @@ export class TeamService {
       const reqRealmIdx = realmOrder.indexOf(mapConfig.unlockRealm);
       if (charRealmIdx < reqRealmIdx) {
         throw new AppError(8006, `境界不足，需要 ${mapConfig.unlockRealm}`);
+      }
+
+      // 圣墟额外检查——加入者需有令牌
+      if (mapConfig.type === '圣墟') {
+        if (!character.heavenTokens || character.heavenTokens < 1) {
+          throw new AppError(8009, '仙界令牌不足，挑战圣墟需要 1 个仙界令牌');
+        }
       }
     }
 
@@ -351,6 +366,24 @@ export class TeamService {
                 id: equipDrop.id,
                 name: equipDrop.name,
                 quality: equipDrop.quality,
+              });
+            }
+          }
+        }
+
+        // ── 挑战书 drop (凡间 maps only, 1% per monster) ──
+        if (mapConfig.type === '凡间') {
+          for (const _ of monsters) {
+            if (Math.random() < 0.01) {
+              const current = member.pillInventory?.get('挑战书') || 0;
+              member.pillInventory!.set('挑战书', current + 1);
+              items.push({
+                memberId: member._id.toString(),
+                memberName: member.name,
+                type: 'challenge_book',
+                name: '挑战书',
+                quality: '金色',
+                quantity: 1,
               });
             }
           }

@@ -18,6 +18,12 @@ export declare class CharacterService {
             critDmg: number;
             dodge: number;
             speed: number;
+            lifeSteal: number;
+            controlImmune: number;
+            block: number;
+            thorns: number;
+            penetrate: number;
+            healAmplify: number;
         };
         stamina: number;
         spiritStones: number;
@@ -52,6 +58,14 @@ export declare class CharacterService {
             critDmg: number;
             dodge: number;
             speed: number;
+            hit: number;
+            fortune: number;
+            lifeSteal: number;
+            controlImmune: number;
+            block: number;
+            thorns: number;
+            penetrate: number;
+            healAmplify: number;
         };
         stamina: number;
         maxStamina: number;
@@ -68,9 +82,18 @@ export declare class CharacterService {
         pillInventory: {
             [k: string]: number;
         };
+        materialInventory: {
+            [k: string]: number;
+        };
         avatar: string | null;
+        nameEffect: string;
+        jade: number;
+        cardType: string;
+        cardExpiresAt: number | null;
+        monthlyCardExpiresAt: number | null;
         activeTitle: string | null;
         activeTitleName: string | null;
+        activeTitleColor: string | null;
         equippedSkills: mongoose.Types.ObjectId[];
         skillSchemeIndex: number;
         sectId: string | null;
@@ -103,6 +126,14 @@ export declare class CharacterService {
             critDmg: number;
             dodge: number;
             speed: number;
+            hit: number;
+            fortune: number;
+            lifeSteal: number;
+            controlImmune: number;
+            block: number;
+            thorns: number;
+            penetrate: number;
+            healAmplify: number;
         };
         remainingExp: number;
         message?: undefined;
@@ -111,6 +142,11 @@ export declare class CharacterService {
         expPenalty?: undefined;
         cooldownUntil?: undefined;
     }>;
+    /**
+     * Auto-breakthrough for card holders (no pills, has success rate)
+     * Loops to handle consecutive breakthroughs when exp is sufficient.
+     */
+    autoBreakthrough(character: any): Promise<void>;
     /**
      * Auto-unlock maps based on character's realm
      */

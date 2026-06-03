@@ -10,6 +10,7 @@ export interface ITowerProgress extends Document {
     monsterPassives: string[];
     monsterName: string;
     monsterRarity: string;
+    monsterActiveSkill?: { name: string; rarity: string };
   }>;
 }
 
@@ -34,7 +35,7 @@ const TowerProgressSchema = new Schema<ITowerProgress>(
       default: 0,
     },
     floorCache: {
-      type: [{ floor: Number, monsterPassives: [String], monsterName: String, monsterRarity: String }],
+      type: [{ floor: Number, monsterPassives: [String], monsterName: String, monsterRarity: String, monsterActiveSkill: Schema.Types.Mixed }],
       default: [],
     },
   },

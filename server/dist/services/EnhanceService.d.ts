@@ -8,7 +8,23 @@ export declare class EnhanceService {
         equipmentId: string;
         enhanceLevel: number;
         cost: number;
+        stoneCost: number;
         remainingCarbon: number;
+        remainingStones: number;
+    }>;
+    /**
+     * Inherit enhance level from one equipment to another
+     * Source equipment's enhance level is reset to 0, target gains the level.
+     * Cost: spirit stones = transferredLevels * 500
+     */
+    inherit(characterId: mongoose.Types.ObjectId, fromEquipmentId: string, toEquipmentId: string): Promise<{
+        inherited: boolean;
+        fromEquipmentId: string;
+        toEquipmentId: string;
+        transferredLevels: number;
+        newEnhanceLevel: number;
+        stoneCost: number;
+        remainingStones: number;
     }>;
 }
 export declare const enhanceService: EnhanceService;

@@ -29,11 +29,11 @@ export const TITLE_COLORS: Record<string, string> = {
 };
 
 export const TITLE_CONFIGS: ITitleConfig[] = [
-  // ===== 宗门赛季称号 =====
+  // ===== 宗门等级排行称号 =====
   {
     id: 'sect_champion',
     name: '天下第一宗',
-    description: '宗门赛季第1名',
+    description: '宗门等级排行第1名',
     type: 'timed',
     duration: 2592000, // 30天
     color: 'colorful',
@@ -43,7 +43,7 @@ export const TITLE_CONFIGS: ITitleConfig[] = [
   {
     id: 'sect_top3',
     name: '威震四方',
-    description: '宗门赛季第2-3名',
+    description: '宗门等级排行第2名',
     type: 'timed',
     duration: 2592000,
     color: 'gold',
@@ -56,7 +56,7 @@ export const TITLE_CONFIGS: ITitleConfig[] = [
   {
     id: 'sect_top10',
     name: '名动一方',
-    description: '宗门赛季第4-10名',
+    description: '宗门等级排行第3名',
     type: 'timed',
     duration: 2592000,
     color: 'purple',
@@ -264,6 +264,35 @@ export const TITLE_CONFIGS: ITitleConfig[] = [
     type: 'permanent',
     color: 'gold',
     effects: [{ stat: 'all', value: 5, isPercent: true }],
+  },
+
+  // ===== 月卡/季卡/年卡称号 =====
+  {
+    id: 'card_monthly',
+    name: '月华贵胄',
+    description: '持有月卡',
+    type: 'timed',
+    duration: 2592000, // 30天
+    color: 'gold',
+    effects: [],
+  },
+  {
+    id: 'card_quarterly',
+    name: '季华尊者',
+    description: '持有季卡',
+    type: 'timed',
+    duration: 7776000, // 90天
+    color: 'gold',
+    effects: [],
+  },
+  {
+    id: 'card_yearly',
+    name: '年华帝君',
+    description: '持有年卡',
+    type: 'timed',
+    duration: 31536000, // 365天
+    color: 'colorful',
+    effects: [],
   },
 ];
 

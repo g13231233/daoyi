@@ -3,7 +3,7 @@ import { ref, onMounted, computed } from 'vue'
 import { useCharacterStore } from '../stores/character'
 import { useUiStore } from '../stores/ui'
 import { getShopStatus, drawSkill, drawPill } from '../services/gameApi'
-import { QUALITY_HEX, qualityTextStyle } from '../utils/constants'
+import { QUALITY_HEX, qualityTextStyle, qBorder } from '../utils/constants'
 
 const characterStore = useCharacterStore()
 const ui = useUiStore()
@@ -34,7 +34,7 @@ async function handleDrawSkill(paid: boolean = false) {
     drawResultItem.value = { type: 'skill', ...r.data }
     showDrawResult.value = true
     characterStore.fetchCharacter(); loadStatus()
-  } catch (e: any) { ui.showToast(e?.response?.data?.message || '抽取失败', 'error') }
+  } catch (e: any) { ui.showToast(e?.message || '抽取失败', 'error') }
   finally { loading.value = false }
 }
 
@@ -49,7 +49,7 @@ async function handleDrawPill(paid: boolean = false) {
     drawResultItem.value = { type: 'pill', ...r.data }
     showDrawResult.value = true
     characterStore.fetchCharacter(); loadStatus()
-  } catch (e: any) { ui.showToast(e?.response?.data?.message || '抽取失败', 'error') }
+  } catch (e: any) { ui.showToast(e?.message || '抽取失败', 'error') }
   finally { loading.value = false }
 }
 
@@ -67,7 +67,7 @@ async function handleDrawPillTen() {
       results.push({ type: 'pill', ...r.data })
     } catch (e: any) {
       if (results.length > 0) break
-      ui.showToast(e?.response?.data?.message || '抽取失败', 'error')
+      ui.showToast(e?.message || '抽取失败', 'error')
       loading.value = false
       return
     }
@@ -92,7 +92,7 @@ async function handleDrawSkillTen() {
       results.push({ type: 'skill', ...r.data })
     } catch (e: any) {
       if (results.length > 0) break
-      ui.showToast(e?.response?.data?.message || '抽取失败', 'error')
+      ui.showToast(e?.message || '抽取失败', 'error')
       loading.value = false
       return
     }
@@ -101,6 +101,31 @@ async function handleDrawSkillTen() {
   showTenResult.value = true
   characterStore.fetchCharacter(); loadStatus()
   loading.value = false
+}
+
+// Pill quality lookup (API returns quality:null for pills)
+const PILL_QUALITY_MAP: Record<string, string> = {
+  '疏经丹': '白色',
+  '活血丹': '白色',
+  '攻法丹': '绿色',
+  '防法丹': '绿色',
+  '金鼎丹': '绿色',
+  '辟邪丹': '蓝色',
+  '体力丹': '蓝色',
+  '龙涎丹': '紫色',
+  '突破丹': '紫色',
+  '云虚丹': '金色',
+  '浩元丹': '金色',
+  '玄清丹': '红色',
+  '涅槃丹': '红色',
+  '混元丹': '彩色',
+  '鸿蒙丹': '彩色',
+}
+
+function getItemQuality(item: any): string {
+  if (item.quality) return item.quality
+  if (item.type === 'pill' && PILL_QUALITY_MAP[item.name]) return PILL_QUALITY_MAP[item.name]
+  return ''
 }
 
 const RULES = [
@@ -178,7 +203,7 @@ const pillPaidRate = [
 
 const pillPool = [
   { name: '疏经丹', desc: '增加20%修为获取速度，持续1小时（可叠加时长）', quality: '白色' },
-  { name: '活血丹', desc: '战斗中每秒恢复0.2%最大气血，持续1小时（可叠加时长）', quality: '白色' },
+  { name: '活血丹', desc: '战斗中每秒恢复1%最大气血，持续1小时（可叠加时长）', quality: '白色' },
   { name: '攻法丹', desc: '增加10%普攻伤害和技能伤害，持续1小时（可叠加时长）', quality: '绿色' },
   { name: '防法丹', desc: '受到的所有伤害减少10%，持续1小时（可叠加时长）', quality: '绿色' },
   { name: '金鼎丹', desc: '战斗中获得护盾，护盾值为最大气血的20%，持续1小时（可叠加时长）', quality: '绿色' },
@@ -189,12 +214,18 @@ const pillPool = [
   { name: '云虚丹', desc: '获得10000经验值', quality: '金色' },
   { name: '浩元丹', desc: '在血量掉到10%自动恢复100%最大气血，持续1小时（可叠加时长）', quality: '金色' },
   { name: '玄清丹', desc: '获得升至下一级所需的全部经验', quality: '红色' },
+  { name: '涅槃丹', desc: '战斗中被击败时以50%气血复活一次（每场限一次），持续1小时（可叠加时长）', quality: '红色' },
   { name: '混元丹', desc: '永久提升10%最大气血', quality: '彩色' },
+  { name: '鸿蒙丹', desc: '战斗中获得25%全属性加成，持续1小时（可叠加时长）', quality: '彩色' },
 ]
 
 const skillList = [
   { name: '玄雷天诀', desc: '主动 · 雷劫攻击，对敌人造成多次伤害', quality: '白色' },
-  { name: '焚焱天诀', desc: '主动 · 对全体目标造成伤害并点燃，附加禁疗', quality: '白色' },
+  { name: '焚焱天诀', desc: '主动 · 对全体目标造成伤害并点燃，彩色品质附加禁疗', quality: '白色' },
+  { name: '玄冰天诀', desc: '主动 · 造成伤害并附加寒蚀，降低攻速和增加受伤', quality: '白色' },
+  { name: '厚土天诀', desc: '主动 · 造成伤害并获得基于最大气血的护盾', quality: '白色' },
+  { name: '金刚天诀', desc: '主动 · 无视部分防御造成伤害，低气血目标额外斩杀', quality: '白色' },
+  { name: '青木天诀', desc: '主动 · 造成伤害并恢复气血，附加持续恢复', quality: '白色' },
   { name: '崔金断玉', desc: '被动 · 增加普攻伤害和技能伤害', quality: '白色' },
   { name: '玄甲真经', desc: '被动 · 降低受到的伤害', quality: '白色' },
   { name: '法天象地', desc: '被动 · 增加最大气血上限', quality: '白色' },
@@ -250,7 +281,7 @@ const skillList = [
       <div class="space-y-4">
         <!-- Free draw -->
         <div class="rounded-lg overflow-hidden border border-white/[0.06]"
-             style="background: rgba(255,255,255,0.01)">
+             style="background: rgba(var(--color-overlay-rgb), 0.01)">
           <div class="p-5 text-center">
             <div class="w-12 h-12 rounded-lg mx-auto mb-3 flex items-center justify-center"
                  style="background: rgba(212,165,116,0.08); border: 1px solid rgba(212,165,116,0.12)">
@@ -267,7 +298,7 @@ const skillList = [
                     :disabled="!shopStatus?.skillFreeAvailable || loading"
                     :style="shopStatus?.skillFreeAvailable
                       ? { background: 'rgba(212,165,116,0.1)', border: '1px solid rgba(212,165,116,0.15)', color: '#d4a574' }
-                      : { background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.04)', color: '#555' }"
+                      : { background: 'rgba(var(--color-overlay-rgb), 0.02)', border: '1px solid rgba(var(--color-overlay-rgb), 0.04)', color: '#555' }"
                     @mouseenter="(e)=>{if(shopStatus?.skillFreeAvailable)(e.target as HTMLElement).style.background='rgba(212,165,116,0.18)'}"
                     @mouseleave="(e)=>{if(shopStatus?.skillFreeAvailable)(e.target as HTMLElement).style.background='rgba(212,165,116,0.1)'}"
                     @click="handleDrawSkill(false)">{{ shopStatus?.skillFreeAvailable ? '免费抽取' : '今日免费已用完' }}</button>
@@ -276,7 +307,7 @@ const skillList = [
 
         <!-- Paid draw -->
         <div class="rounded-lg overflow-hidden border border-white/[0.06]"
-             style="background: rgba(255,255,255,0.01)">
+             style="background: rgba(var(--color-overlay-rgb), 0.01)">
           <div class="p-5 text-center">
             <div class="w-12 h-12 rounded-lg mx-auto mb-3 flex items-center justify-center"
                  style="background: rgba(212,165,116,0.08); border: 1px solid rgba(212,165,116,0.12)">
@@ -290,9 +321,9 @@ const skillList = [
             <div class="flex gap-2">
               <button class="flex-1 py-2 text-xs font-medium rounded-lg transition-all duration-200"
                       :disabled="loading"
-                      style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); color: #a8a5a0;"
-                      @mouseenter="(e)=>(e.target as HTMLElement).style.background='rgba(255,255,255,0.06)'"
-                      @mouseleave="(e)=>(e.target as HTMLElement).style.background='rgba(255,255,255,0.03)'"
+                      style="background: rgba(var(--color-overlay-rgb), 0.03); border: var(--border-section-strong); color: #a8a5a0;"
+                      @mouseenter="(e)=>(e.target as HTMLElement).style.background='rgba(var(--color-overlay-rgb), 0.06)'"
+                      @mouseleave="(e)=>(e.target as HTMLElement).style.background='rgba(var(--color-overlay-rgb), 0.03)'"
                       @click="handleDrawSkill(true)">抽一次</button>
               <button class="flex-1 py-2 text-xs font-medium rounded-lg transition-all duration-200"
                       :disabled="loading"
@@ -308,7 +339,7 @@ const skillList = [
 
       <!-- Right: Prize pool info -->
       <div class="rounded-lg overflow-hidden border border-white/[0.06]"
-           style="background: rgba(255,255,255,0.01)">
+           style="background: rgba(var(--color-overlay-rgb), 0.01)">
         <div class="p-5">
           <div class="flex items-center justify-between mb-4">
             <h3 class="text-xs font-bold text-gold-400 tracking-wider">功法概率</h3>
@@ -326,7 +357,7 @@ const skillList = [
                       :style="item.quality === '彩色' ? { background: 'linear-gradient(90deg,#f472b6,#60a5fa,#c084fc)', '-webkit-background-clip': 'text', '-webkit-text-fill-color': 'transparent' } : { color: QUALITY_HEX_MAP[item.quality] }">
                   {{ item.quality }}
                 </span>
-                <div class="flex-1 h-2 rounded-full overflow-hidden" style="background: rgba(255,255,255,0.04)">
+                <div class="flex-1 h-2 rounded-full overflow-hidden" style="background: rgba(var(--color-overlay-rgb), 0.04)">
                   <div class="h-full rounded-full transition-all" :style="{ width: item.rate + '%', background: item.quality === '彩色' ? 'linear-gradient(90deg,#f472b6,#60a5fa,#c084fc)' : (QUALITY_HEX_MAP[item.quality] + '66') }"></div>
                 </div>
                 <span class="w-10 text-right text-depth-400">{{ item.rate }}%</span>
@@ -344,7 +375,7 @@ const skillList = [
                       :style="item.quality === '彩色' ? { background: 'linear-gradient(90deg,#f472b6,#60a5fa,#c084fc)', '-webkit-background-clip': 'text', '-webkit-text-fill-color': 'transparent' } : { color: QUALITY_HEX_MAP[item.quality] }">
                   {{ item.quality }}
                 </span>
-                <div class="flex-1 h-2 rounded-full overflow-hidden" style="background: rgba(255,255,255,0.04)">
+                <div class="flex-1 h-2 rounded-full overflow-hidden" style="background: rgba(var(--color-overlay-rgb), 0.04)">
                   <div class="h-full rounded-full transition-all" :style="{ width: item.rate + '%', background: item.quality === '彩色' ? 'linear-gradient(90deg,#f472b6,#60a5fa,#c084fc)' : (QUALITY_HEX_MAP[item.quality] + '66') }"></div>
                 </div>
                 <span class="w-10 text-right text-depth-400">{{ item.rate }}%</span>
@@ -361,7 +392,7 @@ const skillList = [
       <div class="space-y-4">
         <!-- Free draw -->
         <div class="rounded-lg overflow-hidden border border-white/[0.06]"
-             style="background: rgba(255,255,255,0.01)">
+             style="background: rgba(var(--color-overlay-rgb), 0.01)">
           <div class="p-5 text-center">
             <div class="w-12 h-12 rounded-lg mx-auto mb-3 flex items-center justify-center"
                  style="background: rgba(110,231,183,0.08); border: 1px solid rgba(110,231,183,0.12)">
@@ -376,7 +407,7 @@ const skillList = [
                     :disabled="!shopStatus?.pillFreeAvailable || loading"
                     :style="shopStatus?.pillFreeAvailable
                       ? { background: 'rgba(110,231,183,0.1)', border: '1px solid rgba(110,231,183,0.15)', color: '#6ee7b7' }
-                      : { background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.04)', color: '#555' }"
+                      : { background: 'rgba(var(--color-overlay-rgb), 0.02)', border: '1px solid rgba(var(--color-overlay-rgb), 0.04)', color: '#555' }"
                     @mouseenter="(e)=>{if(shopStatus?.pillFreeAvailable)(e.target as HTMLElement).style.background='rgba(110,231,183,0.18)'}"
                     @mouseleave="(e)=>{if(shopStatus?.pillFreeAvailable)(e.target as HTMLElement).style.background='rgba(110,231,183,0.1)'}"
                     @click="handleDrawPill(false)">{{ shopStatus?.pillFreeAvailable ? '免费抽取' : '今日免费已用完' }}</button>
@@ -385,7 +416,7 @@ const skillList = [
 
         <!-- Paid draw -->
         <div class="rounded-lg overflow-hidden border border-white/[0.06]"
-             style="background: rgba(255,255,255,0.01)">
+             style="background: rgba(var(--color-overlay-rgb), 0.01)">
           <div class="p-5 text-center">
             <div class="w-12 h-12 rounded-lg mx-auto mb-3 flex items-center justify-center"
                  style="background: rgba(110,231,183,0.08); border: 1px solid rgba(110,231,183,0.12)">
@@ -398,9 +429,9 @@ const skillList = [
             <div class="flex gap-2">
               <button class="flex-1 py-2 text-xs font-medium rounded-lg transition-all duration-200"
                       :disabled="loading"
-                      style="background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); color: #a8a5a0;"
-                      @mouseenter="(e)=>(e.target as HTMLElement).style.background='rgba(255,255,255,0.06)'"
-                      @mouseleave="(e)=>(e.target as HTMLElement).style.background='rgba(255,255,255,0.03)'"
+                      style="background: rgba(var(--color-overlay-rgb), 0.03); border: var(--border-section-strong); color: #a8a5a0;"
+                      @mouseenter="(e)=>(e.target as HTMLElement).style.background='rgba(var(--color-overlay-rgb), 0.06)'"
+                      @mouseleave="(e)=>(e.target as HTMLElement).style.background='rgba(var(--color-overlay-rgb), 0.03)'"
                       @click="handleDrawPill(true)">抽一次</button>
               <button class="flex-1 py-2 text-xs font-medium rounded-lg transition-all duration-200"
                       :disabled="loading"
@@ -416,7 +447,7 @@ const skillList = [
 
       <!-- Right: Pill pool probability + list -->
       <div class="rounded-lg overflow-hidden border border-white/[0.06]"
-           style="background: rgba(255,255,255,0.01)">
+           style="background: rgba(var(--color-overlay-rgb), 0.01)">
         <div class="p-5">
           <!-- Probability bars -->
           <div class="mb-4">
@@ -432,7 +463,7 @@ const skillList = [
                 <div v-for="item in pillFreeRate" :key="item.quality"
                      class="flex items-center gap-3 text-xs">
                   <span class="w-12 shrink-0 font-medium" :style="{ color: QUALITY_HEX_MAP[item.quality] }">{{ item.quality }}</span>
-                  <div class="flex-1 h-2 rounded-full overflow-hidden" style="background: rgba(255,255,255,0.04)">
+                  <div class="flex-1 h-2 rounded-full overflow-hidden" style="background: rgba(var(--color-overlay-rgb), 0.04)">
                     <div class="h-full rounded-full transition-all" :style="{ width: item.rate + '%', background: QUALITY_HEX_MAP[item.quality] + '66' }"></div>
                   </div>
                   <span class="w-10 text-right text-depth-400">{{ item.rate }}%</span>
@@ -449,7 +480,7 @@ const skillList = [
                         :style="item.quality === '彩色' ? { background: 'linear-gradient(90deg,#f472b6,#60a5fa,#c084fc)', '-webkit-background-clip': 'text', '-webkit-text-fill-color': 'transparent' } : { color: QUALITY_HEX_MAP[item.quality] }">
                     {{ item.quality }}
                   </span>
-                  <div class="flex-1 h-2 rounded-full overflow-hidden" style="background: rgba(255,255,255,0.04)">
+                  <div class="flex-1 h-2 rounded-full overflow-hidden" style="background: rgba(var(--color-overlay-rgb), 0.04)">
                     <div class="h-full rounded-full transition-all" :style="{ width: item.rate + '%', background: item.quality === '彩色' ? 'linear-gradient(90deg,#f472b6,#60a5fa,#c084fc)' : (QUALITY_HEX_MAP[item.quality] + '66') }"></div>
                   </div>
                   <span class="w-10 text-right text-depth-400">{{ item.rate }}%</span>
@@ -465,7 +496,7 @@ const skillList = [
     <!-- Draw result modal -->
     <Teleport to="body">
       <div v-if="showDrawResult && drawResultItem" class="fixed inset-0 z-50 flex items-center justify-center p-4"
-           style="background: rgba(5,5,8,0.88)"
+           style="background: var(--bg-modal-overlay)"
            @click.self="showDrawResult = false">
         <div class="w-72 animate-fade-in overflow-hidden text-center"
              :style="drawResultItem.quality ? qualityFrameStyle(drawResultItem.quality) : { border: '1px solid rgba(110,231,183,0.2)', background: 'rgba(110,231,183,0.04)' }">
@@ -482,11 +513,11 @@ const skillList = [
             <span class="inline-block text-[10px] tracking-wider px-3 py-1"
                   :style="{
                     border: drawResultItem.quality
-                      ? '1px solid ' + (QUALITY_FRAME[drawResultItem.quality]?.border || 'rgba(255,255,255,0.15)')
+                      ? '1px solid ' + (QUALITY_FRAME[drawResultItem.quality]?.border || 'rgba(var(--color-overlay-rgb), 0.15)')
                       : '1px solid rgba(110,231,183,0.2)',
                     color: drawResultItem.quality ? QUALITY_HEX_MAP[drawResultItem.quality] || '#4ade80' : '#4ade80',
                     background: drawResultItem.quality
-                      ? (QUALITY_FRAME[drawResultItem.quality]?.bg || 'rgba(255,255,255,0.03)')
+                      ? (QUALITY_FRAME[drawResultItem.quality]?.bg || 'rgba(var(--color-overlay-rgb), 0.03)')
                       : 'rgba(110,231,183,0.04)',
                   }">
               {{ drawResultItem.quality || '' }}{{ drawResultItem.quality ? ' · ' : '' }}{{ drawResultItem.type === 'pill' ? '丹药' : '功法' }}
@@ -511,10 +542,10 @@ const skillList = [
     <!-- Ten-draw result modal -->
     <Teleport to="body">
       <div v-if="showTenResult && tenResults.length" class="fixed inset-0 z-50 flex items-center justify-center p-4"
-           style="background: rgba(5,5,8,0.88)"
+           style="background: var(--bg-modal-overlay)"
            @click.self="showTenResult = false">
         <div class="w-full max-w-md animate-fade-in overflow-hidden rounded-lg border border-white/[0.08] p-5"
-             style="background: linear-gradient(160deg, rgba(17,17,24,0.98) 0%, rgba(10,10,15,0.99) 100%)">
+             style="background: var(--bg-modal-content)">
           <!-- Header -->
           <div class="flex items-center justify-between mb-4">
             <span class="text-xs tracking-[0.3em] text-gold-400/70 font-ink">～ 十 连 抽 结 果 ～</span>
@@ -523,21 +554,23 @@ const skillList = [
           <!-- Quality summary -->
           <div class="flex items-center gap-3 mb-4 px-2">
             <span class="text-[10px] text-depth-400">共 {{ tenResults.length }} {{ tenResults[0]?.type === 'pill' ? '枚' : '部' }}</span>
-            <span v-for="q in ['白色','绿色','蓝色','紫色','金色','红色','彩色'].filter(q => tenResults.filter(r => r.quality === q).length > 0)" :key="q"
+            <span v-for="q in ['白色','绿色','蓝色','紫色','金色','红色','彩色'].filter(q => tenResults.filter(r => getItemQuality(r) === q).length > 0)" :key="q"
                   class="text-[10px]"
                   :style="q === '彩色' ? { background: 'linear-gradient(90deg,#f472b6,#60a5fa,#c084fc)', '-webkit-background-clip': 'text', '-webkit-text-fill-color': 'transparent' } : { color: QUALITY_HEX_MAP[q] }">
-              {{ q }}×{{ tenResults.filter(r => r.quality === q).length }}
+              {{ q }}×{{ tenResults.filter(r => getItemQuality(r) === q).length }}
             </span>
           </div>
           <!-- Grid -->
           <div class="grid grid-cols-5 gap-2 max-h-72 overflow-y-auto scroll-container pr-1">
             <div v-for="(item, idx) in tenResults" :key="idx"
-                 class="aspect-square rounded-lg flex flex-col items-center justify-center text-center p-1"
-                 :style="item.quality ? qualityFrameStyle(item.quality) : { border: '1px solid rgba(110,231,183,0.2)', background: 'rgba(110,231,183,0.04)' }">
-              <div class="text-[8px] leading-tight font-medium line-clamp-2 px-0.5"
-                   :style="item.quality ? qualityTextStyle(item.quality) : { color: '#4ade80' }">
+                 class="aspect-square rounded-lg flex flex-col items-center justify-center text-center p-0.5 overflow-hidden bg-cover bg-center relative cursor-default"
+                 :style="getItemQuality(item)
+                   ? { ...qBorder(getItemQuality(item)), backgroundImage: 'url(' + (item.type === 'skill' ? '/img/gongfa.png' : '/img/danyao.png') + ')', backgroundSize: 'cover', backgroundPosition: 'center' }
+                   : { border: '1px solid rgba(110,231,183,0.2)', background: 'rgba(110,231,183,0.04)' }">
+              <span class="text-[8px] leading-tight font-medium line-clamp-2 px-0.5 mt-auto mb-1 drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]"
+                    :style="getItemQuality(item) ? qualityTextStyle(getItemQuality(item)) : { color: '#4ade80' }">
                 {{ item.name }}
-              </div>
+              </span>
             </div>
           </div>
           <!-- Confirm -->
@@ -555,10 +588,10 @@ const skillList = [
     <!-- Skill list modal -->
     <Teleport to="body">
       <div v-if="showSkillList" class="fixed inset-0 z-50 flex items-center justify-center p-4"
-           style="background: rgba(5,5,8,0.88)"
+           style="background: var(--bg-modal-overlay)"
            @click.self="showSkillList = false">
         <div class="w-full max-w-sm animate-fade-in overflow-hidden rounded-lg border border-white/[0.08]"
-             style="background: linear-gradient(160deg, rgba(17,17,24,0.98) 0%, rgba(10,10,15,0.99) 100%)">
+             style="background: var(--bg-modal-content)">
           <div class="flex items-center justify-between px-5 pt-5 pb-3">
             <h2 class="text-sm font-bold tracking-wider" style="color: #d4a574">功法列表</h2>
             <button class="w-5 h-5 flex items-center justify-center text-depth-400 hover:text-depth-200 transition-colors text-xs" @click="showSkillList = false">✕</button>
@@ -566,7 +599,7 @@ const skillList = [
           <div class="px-5 pb-5 max-h-96 overflow-y-auto scroll-container space-y-1.5">
             <div v-for="skill in skillList" :key="skill.name"
                  class="flex items-start gap-3 py-2.5 px-3 rounded-lg transition-colors"
-                 style="background: rgba(255,255,255,0.01)">
+                 style="background: rgba(var(--color-overlay-rgb), 0.01)">
               <div class="w-6 h-6 rounded-md mt-0.5 shrink-0 flex items-center justify-center"
                    style="background: rgba(209,213,219,0.08); border: 1px solid rgba(209,213,219,0.15)">
                 <span class="text-[8px]" style="color: #d1d5db">功</span>
@@ -584,10 +617,10 @@ const skillList = [
     <!-- Pill list modal -->
     <Teleport to="body">
       <div v-if="showPillList" class="fixed inset-0 z-50 flex items-center justify-center p-4"
-           style="background: rgba(5,5,8,0.88)"
+           style="background: var(--bg-modal-overlay)"
            @click.self="showPillList = false">
         <div class="w-full max-w-sm animate-fade-in overflow-hidden rounded-lg border border-white/[0.08]"
-             style="background: linear-gradient(160deg, rgba(17,17,24,0.98) 0%, rgba(10,10,15,0.99) 100%)">
+             style="background: var(--bg-modal-content)">
           <div class="flex items-center justify-between px-5 pt-5 pb-3">
             <h2 class="text-sm font-bold tracking-wider" style="color: #6ee7b7">丹药列表</h2>
             <button class="w-5 h-5 flex items-center justify-center text-depth-400 hover:text-depth-200 transition-colors text-xs" @click="showPillList = false">✕</button>
@@ -595,7 +628,7 @@ const skillList = [
           <div class="px-5 pb-5 max-h-96 overflow-y-auto scroll-container space-y-1.5">
             <div v-for="pill in pillPool" :key="pill.name"
                  class="flex items-start gap-3 py-2.5 px-3 rounded-lg transition-colors"
-                 style="background: rgba(255,255,255,0.01)">
+                 style="background: rgba(var(--color-overlay-rgb), 0.01)">
               <div class="w-6 h-6 rounded-md mt-0.5 shrink-0 flex items-center justify-center"
                    :style="pill.quality === '彩色'
                      ? { background: 'linear-gradient(135deg,rgba(244,114,182,0.15),rgba(96,165,250,0.15),rgba(192,132,252,0.15))', border: '1px solid rgba(244,114,182,0.3)' }
@@ -621,10 +654,10 @@ const skillList = [
     <!-- Prize pool modal (kept for backward compat) -->
     <Teleport to="body">
       <div v-if="showPool" class="fixed inset-0 z-50 flex items-center justify-center p-4"
-           style="background: rgba(5,5,8,0.88)"
+           style="background: var(--bg-modal-overlay)"
            @click.self="showPool = false">
         <div class="w-full max-w-md animate-fade-in overflow-hidden rounded-lg border border-white/[0.08]"
-             style="background: linear-gradient(160deg, rgba(17,17,24,0.98) 0%, rgba(10,10,15,0.99) 100%)">
+             style="background: var(--bg-modal-content)">
           <div class="flex items-center justify-between px-5 pt-5 pb-3">
             <h2 class="text-sm font-bold tracking-wider" style="color: #d4a574">奖 池</h2>
             <button class="w-5 h-5 flex items-center justify-center text-depth-400 hover:text-depth-200 transition-colors text-xs" @click="showPool = false">✕</button>
@@ -653,7 +686,7 @@ const skillList = [
                         :style="item.quality === '彩色' ? { background: 'linear-gradient(90deg,#f472b6,#60a5fa,#c084fc)', '-webkit-background-clip': 'text', '-webkit-text-fill-color': 'transparent' } : { color: QUALITY_HEX_MAP[item.quality] }">
                     {{ item.quality }}
                   </span>
-                  <div class="flex-1 h-2 rounded-full overflow-hidden" style="background: rgba(255,255,255,0.04)">
+                  <div class="flex-1 h-2 rounded-full overflow-hidden" style="background: rgba(var(--color-overlay-rgb), 0.04)">
                     <div class="h-full rounded-full transition-all" :style="{ width: item.rate + '%', background: item.quality === '彩色' ? 'linear-gradient(90deg,#f472b6,#60a5fa,#c084fc)' : (QUALITY_HEX_MAP[item.quality] + '66') }"></div>
                   </div>
                   <span class="w-10 text-right text-depth-400">{{ item.rate }}%</span>
@@ -669,7 +702,7 @@ const skillList = [
                         :style="item.quality === '彩色' ? { background: 'linear-gradient(90deg,#f472b6,#60a5fa,#c084fc)', '-webkit-background-clip': 'text', '-webkit-text-fill-color': 'transparent' } : { color: QUALITY_HEX_MAP[item.quality] }">
                     {{ item.quality }}
                   </span>
-                  <div class="flex-1 h-2 rounded-full overflow-hidden" style="background: rgba(255,255,255,0.04)">
+                  <div class="flex-1 h-2 rounded-full overflow-hidden" style="background: rgba(var(--color-overlay-rgb), 0.04)">
                     <div class="h-full rounded-full transition-all" :style="{ width: item.rate + '%', background: item.quality === '彩色' ? 'linear-gradient(90deg,#f472b6,#60a5fa,#c084fc)' : (QUALITY_HEX_MAP[item.quality] + '66') }"></div>
                   </div>
                   <span class="w-10 text-right text-depth-400">{{ item.rate }}%</span>
@@ -684,7 +717,7 @@ const skillList = [
                 <div v-for="item in pillFreeRate" :key="item.quality"
                      class="flex items-center gap-3 text-xs">
                   <span class="w-12 shrink-0 font-medium" :style="{ color: QUALITY_HEX_MAP[item.quality] }">{{ item.quality }}</span>
-                  <div class="flex-1 h-2 rounded-full overflow-hidden" style="background: rgba(255,255,255,0.04)">
+                  <div class="flex-1 h-2 rounded-full overflow-hidden" style="background: rgba(var(--color-overlay-rgb), 0.04)">
                     <div class="h-full rounded-full transition-all" :style="{ width: item.rate + '%', background: QUALITY_HEX_MAP[item.quality] + '66' }"></div>
                   </div>
                   <span class="w-10 text-right text-depth-400">{{ item.rate }}%</span>
@@ -700,7 +733,7 @@ const skillList = [
                         :style="item.quality === '彩色' ? { background: 'linear-gradient(90deg,#f472b6,#60a5fa,#c084fc)', '-webkit-background-clip': 'text', '-webkit-text-fill-color': 'transparent' } : { color: QUALITY_HEX_MAP[item.quality] }">
                     {{ item.quality }}
                   </span>
-                  <div class="flex-1 h-2 rounded-full overflow-hidden" style="background: rgba(255,255,255,0.04)">
+                  <div class="flex-1 h-2 rounded-full overflow-hidden" style="background: rgba(var(--color-overlay-rgb), 0.04)">
                     <div class="h-full rounded-full transition-all" :style="{ width: item.rate + '%', background: item.quality === '彩色' ? 'linear-gradient(90deg,#f472b6,#60a5fa,#c084fc)' : (QUALITY_HEX_MAP[item.quality] + '66') }"></div>
                   </div>
                   <span class="w-10 text-right text-depth-400">{{ item.rate }}%</span>
@@ -711,7 +744,7 @@ const skillList = [
               <div class="text-[10px] text-depth-400 font-medium tracking-wider mb-2">丹药列表</div>
               <div class="space-y-1.5">
                 <div v-for="pill in pillPool" :key="pill.name"
-                     class="flex items-start gap-3 py-2 px-3 rounded-lg" style="background: rgba(255,255,255,0.01)">
+                     class="flex items-start gap-3 py-2 px-3 rounded-lg" style="background: rgba(var(--color-overlay-rgb), 0.01)">
                   <div class="w-5 h-5 rounded mt-0.5 shrink-0 flex items-center justify-center"
                        :style="pill.quality === '彩色'
                          ? { background: 'linear-gradient(135deg,rgba(244,114,182,0.15),rgba(96,165,250,0.15),rgba(192,132,252,0.15))', border: '1px solid rgba(244,114,182,0.3)' }

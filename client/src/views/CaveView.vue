@@ -4,13 +4,23 @@ import { useRouter } from 'vue-router'
 import { useCharacterStore } from '../stores/character'
 import { useUiStore } from '../stores/ui'
 import { useAuthStore } from '../stores/auth'
+import { useMonthlyCardStore } from '../stores/monthlyCard'
 import { toggleCultivation, breakthrough, claimOfflineExp, syncCultivationExp, uploadAvatar } from '../services/gameApi'
 import { formatNumber } from '../utils/format'
+import { titleTextStyle } from '../utils/constants'
+import { useNameEffect } from '../composables/useNameEffect'
 
 const router = useRouter()
 const characterStore = useCharacterStore()
 const ui = useUiStore()
 const auth = useAuthStore()
+const { effectClass, effectOn } = useNameEffect()
+const monthlyCardStore = useMonthlyCardStore()
+
+const maxCultivationHours = computed(() => {
+  return monthlyCardStore.activeCardTier?.benefits.maxCultivationHours || 8
+})
+const maxCultivationSeconds = computed(() => maxCultivationHours.value * 3600)
 
 const cultivating = ref(false)
 const showBreakthrough = ref(false)
@@ -70,6 +80,16 @@ function formatCultivationTime(seconds: number): string {
 }
 
 onMounted(async () => {
+  // 先领取离线经验（必须在 fetchCharacter 之前，因为后者会更新 lastOnlineAt）
+  let offlineExpGain = 0
+  let autoStopped = false
+  try {
+    const res: any = await claimOfflineExp()
+    offlineExpGain = res.data.expGain || 0
+    autoStopped = res.data.autoStopped || false
+  } catch { /* ignore */ }
+
+  // 再拉取最新角色信息（会重置 lastOnlineAt 为当前时间）
   await characterStore.fetchCharacter()
 
   if (char.value?.isCultivating) {
@@ -93,22 +113,15 @@ onMounted(async () => {
     }
   }
 
-  try {
-    const res: any = await claimOfflineExp()
-    if (res.data.expGain > 0) {
-      ui.showToast(`悟道归来 · 获得 ${formatNumber(res.data.expGain)} 修为`, 'success')
-    }
-    if (res.data.autoStopped) {
-      if (cultivating.value) {
-        cultivating.value = false
-        clearAllIntervals()
-      }
-      ui.showToast('修炼圆满 · 八时辰已到，自动止息', 'info')
-    }
-    if (res.data.expGain > 0 || res.data.autoStopped) {
-      await characterStore.fetchCharacter()
-    }
-  } catch { /* ignore */ }
+  // 显示离线收益提示
+  if (offlineExpGain > 0) {
+    ui.showToast(`悟道归来 · 获得 ${formatNumber(offlineExpGain)} 修为`, 'success')
+  }
+  if (autoStopped) {
+    cultivating.value = false
+    clearAllIntervals()
+    ui.showToast('修炼圆满 · 时辰已到，自动止息', 'info')
+  }
 })
 
 onUnmounted(() => { clearAllIntervals(); syncToServer() })
@@ -123,13 +136,13 @@ function clearAllIntervals() {
 function updateCultivationElapsed() {
   if (char.value?.cultivationStartedAt) {
     const elapsed = Math.floor((Date.now() - char.value.cultivationStartedAt) / 1000)
-    cultivationElapsed.value = Math.min(elapsed, 28800)
+    cultivationElapsed.value = Math.min(elapsed, maxCultivationSeconds.value)
   }
 }
 
 async function toggleCult() {
   if (char.value?.isAdventuring) {
-    ui.showToast('正在历练中，请先回洞府', 'error')
+    ui.showToast('正在历练中，请先结束历练', 'error')
     return
   }
   const { autoStopped } = await syncToServer()
@@ -137,7 +150,7 @@ async function toggleCult() {
     cultivating.value = false
     clearAllIntervals()
     await characterStore.fetchCharacter()
-    ui.showToast('修炼圆满 · 八时辰已到，自动止息', 'info')
+    ui.showToast('修炼圆满 · 时辰已到，自动止息', 'info')
     return
   }
   cultivating.value = !cultivating.value
@@ -167,7 +180,7 @@ function startCultivationLoop() {
       cultivating.value = false
       clearAllIntervals()
       await characterStore.fetchCharacter()
-      ui.showToast('修炼圆满 · 八时辰已到，自动止息', 'info')
+      ui.showToast('修炼圆满 · 时辰已到，自动止息', 'info')
     }
   }, 30000)
 }
@@ -211,7 +224,7 @@ function triggerAvatarUpload() {
             ui.showToast(r.message || '上传失败', 'error')
           }
         } catch (e: any) {
-          ui.showToast(e?.response?.data?.message || '上传失败', 'error')
+          ui.showToast(e?.message || '上传失败', 'error')
         } finally {
           avatarUploading.value = false
         }
@@ -245,7 +258,7 @@ async function handleBreakthrough() {
       startBreakthroughCooldown()
     }
   } catch (err: any) {
-    ui.showToast(err?.response?.data?.message || '突破失败', 'error')
+    ui.showToast(err?.message || err?.response?.data?.message || '突破失败', 'error')
   }
 }
 
@@ -283,7 +296,13 @@ function useBreakthroughPill() {
 <template>
   <div class="max-w-lg mx-auto h-full flex flex-col items-center justify-center gap-5">
     <!-- Main cultivation card -->
-    <div class="card card-gold p-8 md:p-10 flex flex-col items-center w-full text-center">
+    <div class="card card-gold p-8 md:p-10 flex flex-col items-center w-full text-center relative">
+      <!-- Spirit stones - top right -->
+      <div class="absolute top-4 right-4 inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium tracking-wider rounded-sm"
+           style="background: linear-gradient(135deg, rgba(212,165,116,0.12), rgba(110,231,183,0.06)); border: 1px solid rgba(212,165,116,0.2); color: #d4a574;">
+        <span style="color: #d4a57480;">灵石</span>
+        <span>{{ formatNumber(char?.spiritStones || 0) }}</span>
+      </div>
       <!-- Avatar Section -->
       <div class="flex flex-col items-center mb-6">
         <div v-if="auth.uid" class="text-[10px] text-depth-600 select-none tracking-wider leading-none mb-2">
@@ -306,8 +325,14 @@ function useBreakthroughPill() {
           </div>
         </div>
 
+        <!-- Player title -->
+        <div v-if="char?.activeTitleName" class="mt-3">
+          <span class="text-sm font-ink font-bold" :style="titleTextStyle(char.activeTitleColor || 'none')">【{{ char.activeTitleName }}】</span>
+        </div>
+
         <!-- Player name -->
-        <h2 class="text-xl font-ink font-bold text-gold-400 mt-4 tracking-wider">
+        <h2 class="text-xl font-ink font-bold mt-1 tracking-wider"
+          :class="effectOn ? effectClass : 'text-gold-400'">
           {{ char?.name || '——' }}
         </h2>
 
@@ -333,6 +358,10 @@ function useBreakthroughPill() {
             <span v-if="char?.puDuPct"
                   class="text-[10px] px-2 py-0.5 rounded bg-jade-400/10 text-jade-400/90 border border-jade-400/20 tracking-wider">
               普渡 +{{ (char.puDuPct * 100).toFixed(0) }}%
+            </span>
+            <span v-if="monthlyCardStore.activeCardTier"
+                  class="text-[10px] px-2 py-0.5 rounded bg-gold-400/10 text-gold-400/90 border border-gold-400/20 tracking-wider">
+              {{ monthlyCardStore.activeCardTier.name }} {{ monthlyCardStore.activeCardTier.benefits.cultivationBonus }}
             </span>
           </div>
         </div>
@@ -391,7 +420,7 @@ function useBreakthroughPill() {
 
       <!-- Cultivation time (bottom) -->
       <div v-if="cultivating" class="text-[10px] text-depth-400 tracking-wider">
-        已修炼 {{ formatCultivationTime(cultivationElapsed) }} / 最多可修炼8小时
+        已修炼 {{ formatCultivationTime(cultivationElapsed) }} / 最多可修炼{{ maxCultivationHours }}小时
       </div>
     </div>
 
@@ -399,7 +428,7 @@ function useBreakthroughPill() {
     <!-- Breakthrough Dialog -->
     <Teleport to="body">
       <div v-if="showBreakthrough" class="fixed inset-0 z-50 flex items-center justify-center p-4"
-           style="background: rgba(5,5,8,0.85)">
+           style="background: var(--bg-modal-overlay)">
         <div class="card card-gold w-full max-w-sm mx-auto p-6 md:p-8 animate-fade-in">
           <h2 class="text-lg font-ink font-bold text-gold-400 mb-1 text-center tracking-wider">境界突破</h2>
           <div class="divider-gold mb-5"></div>

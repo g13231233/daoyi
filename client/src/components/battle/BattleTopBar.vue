@@ -57,8 +57,8 @@ const emit = defineEmits<{
   align-items: center;
   justify-content: space-between;
   padding: 10px 14px;
-  background: linear-gradient(160deg, rgba(17, 17, 24, 0.95) 0%, rgba(10, 10, 15, 0.98) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.04);
+  background: var(--bg-modal-content);
+  border: var(--border-section);
   border-radius: 0.5rem;
   flex-wrap: wrap;
   gap: 8px;
@@ -117,10 +117,10 @@ const emit = defineEmits<{
 
 .battle-topbar__wave {
   font-size: 10px;
-  color: rgba(255,255,255,0.3);
+  color: rgba(var(--color-overlay-rgb), 0.3);
   padding: 2px 6px;
   border-radius: 4px;
-  background: rgba(255,255,255,0.03);
+  background: rgba(var(--color-overlay-rgb), 0.03);
 }
 
 
@@ -130,9 +130,9 @@ const emit = defineEmits<{
   border-radius: 6px;
   font-size: 11px;
   font-weight: 600;
-  border: 1px solid rgba(255,255,255,0.08);
-  background: rgba(255,255,255,0.03);
-  color: rgba(255,255,255,0.35);
+  border: 1px solid var(--border-subtle-3);
+  background: rgba(var(--color-overlay-rgb), 0.03);
+  color: rgba(var(--color-overlay-rgb), 0.35);
   cursor: pointer;
   transition: all 0.2s;
   font-family: inherit;
@@ -149,8 +149,8 @@ const emit = defineEmits<{
   border-color: rgba(110,231,183,0.35);
 }
 .auto-toggle:not(.auto-toggle--on):hover {
-  background: rgba(255,255,255,0.06);
-  color: rgba(255,255,255,0.5);
+  background: rgba(var(--color-overlay-rgb), 0.06);
+  color: rgba(var(--color-overlay-rgb), 0.5);
 }
 
 .battle-topbar__retreat-btn {

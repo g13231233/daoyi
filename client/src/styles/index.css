@@ -3,11 +3,118 @@
 @tailwind utilities;
 
 /* === 水墨仙侠主题 — Ink-Wash Xianxia Theme === */
+/* CSS Variables for dynamic theming — 默认深色主题 */
+:root {
+  /* Depth - 墨色层次 */
+  --color-depth-50: #f0efed;
+  --color-depth-50-rgb: 240, 239, 237;
+  --color-depth-100: #d4d2ce;
+  --color-depth-100-rgb: 212, 210, 206;
+  --color-depth-200: #a8a5a0;
+  --color-depth-200-rgb: 168, 165, 160;
+  --color-depth-300: #7c7974;
+  --color-depth-300-rgb: 124, 121, 116;
+  --color-depth-400: #565350;
+  --color-depth-400-rgb: 86, 83, 80;
+  --color-depth-500: #3a3836;
+  --color-depth-500-rgb: 58, 56, 54;
+  --color-depth-600: #252530;
+  --color-depth-600-rgb: 37, 37, 48;
+  --color-depth-700: #1a1a24;
+  --color-depth-700-rgb: 26, 26, 36;
+  --color-depth-800: #111118;
+  --color-depth-800-rgb: 17, 17, 24;
+  --color-depth-900: #0a0a0f;
+  --color-depth-900-rgb: 10, 10, 15;
+  --color-depth-950: #050508;
+  --color-depth-950-rgb: 5, 5, 8;
+
+  /* Jade - 玉青色 */
+  --color-jade-300: #7ee7b7;
+  --color-jade-300-rgb: 126, 231, 183;
+  --color-jade-400: #6ee7b7;
+  --color-jade-400-rgb: 110, 231, 183;
+  --color-jade-500: #4ad1a0;
+  --color-jade-500-rgb: 74, 209, 160;
+  --color-jade-600: #3ab890;
+  --color-jade-600-rgb: 58, 184, 144;
+  --color-jade-700: #2a9a78;
+  --color-jade-700-rgb: 42, 154, 120;
+
+  /* Gold - 金色为辅 */
+  --color-gold-300: #e4b57a;
+  --color-gold-300-rgb: 228, 181, 122;
+  --color-gold-400: #d4a574;
+  --color-gold-400-rgb: 212, 165, 116;
+  --color-gold-500: #c09060;
+  --color-gold-500-rgb: 192, 144, 96;
+  --color-gold-600: #a07848;
+  --color-gold-600-rgb: 160, 120, 72;
+  --color-gold-700: #806038;
+  --color-gold-700-rgb: 128, 96, 56;
+
+  /* Crimson - 朱红 */
+  --color-crimson-400: #dc4c3c;
+  --color-crimson-400-rgb: 220, 76, 60;
+  --color-crimson-500: #c0392b;
+  --color-crimson-500-rgb: 192, 57, 43;
+
+  /* Xiuxian - 修仙棕 */
+  --color-xiuxian-50: #f5f0e8;
+  --color-xiuxian-50-rgb: 245, 240, 232;
+  --color-xiuxian-100: #e8dcc0;
+  --color-xiuxian-100-rgb: 232, 220, 192;
+  --color-xiuxian-200: #d4c8a0;
+  --color-xiuxian-200-rgb: 212, 200, 160;
+  --color-xiuxian-300: #c0b080;
+  --color-xiuxian-300-rgb: 192, 176, 128;
+  --color-xiuxian-400: #d4a574;
+  --color-xiuxian-400-rgb: 212, 165, 116;
+  --color-xiuxian-500: #c09060;
+  --color-xiuxian-500-rgb: 192, 144, 96;
+  --color-xiuxian-600: #a07848;
+  --color-xiuxian-600-rgb: 160, 120, 72;
+  --color-xiuxian-700: #806038;
+  --color-xiuxian-700-rgb: 128, 96, 56;
+  --color-xiuxian-800: #604828;
+  --color-xiuxian-800-rgb: 96, 72, 40;
+  --color-xiuxian-900: #403018;
+  --color-xiuxian-900-rgb: 64, 48, 24;
+
+  /* Utility theme variables - 覆盖层（深色主题用白色半透明） */
+  --color-overlay-rgb: 255, 255, 255;
+  --color-overlay-text-rgb: 255, 255, 255;
+  --color-scrollbar: #3a3836;
+  --color-scrollbar-hover: #565350;
+  --color-autofill-bg: #1a1a24;
+  --color-autofill-text: #d4d2ce;
+  --color-selection-bg: rgba(212, 165, 116, 0.2);
+  --color-selection-text: #f0efed;
+
+  /* Border / bg utility variables for inline styles */
+  --border-subtle: rgba(255, 255, 255, 0.04);
+  --border-subtle-2: rgba(255, 255, 255, 0.06);
+  --border-subtle-3: rgba(255, 255, 255, 0.08);
+  --border-gold-subtle: rgba(212, 165, 116, 0.1);
+  --bg-mobile-nav: rgba(10, 10, 15, 0.96);
+  --bg-mobile-drawer: linear-gradient(180deg, rgba(17, 17, 24, 0.98) 0%, rgba(10, 10, 15, 0.99) 100%);
+  --bg-overlay: rgba(5, 5, 8, 0.7);
+  --text-selection-bg: rgba(220, 76, 60, 0.6);
+
+  /* Modal / dialog utility */
+  --bg-modal-overlay: rgba(5, 5, 8, 0.85);
+  --bg-modal-content: linear-gradient(160deg, rgba(17, 17, 24, 0.98) 0%, rgba(10, 10, 15, 0.99) 100%);
+  --bg-tooltip: rgba(17, 17, 24, 0.97);
+  --bg-section: rgba(255, 255, 255, 0.02);
+  --border-section: 1px solid rgba(255, 255, 255, 0.04);
+  --border-section-strong: 1px solid rgba(255, 255, 255, 0.06);
+  --bg-dark-overlay: rgba(0, 0, 0, 0.5);
+}
 
 @layer base {
   * {
     scrollbar-width: thin;
-    scrollbar-color: #3a3836 transparent;
+    scrollbar-color: var(--color-scrollbar) transparent;
   }
 
   body {
@@ -15,8 +122,8 @@
     margin: 0;
     overflow: hidden;
     height: 100vh;
-    background: #0a0a0f;
-    color: #d4d2ce;
+    background: var(--color-depth-900);
+    color: var(--color-depth-100);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -27,18 +134,19 @@
 
   ::-webkit-scrollbar { width: 3px; }
   ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb { background: #3a3836; border-radius: 0; }
-  ::-webkit-scrollbar-thumb:hover { background: #565350; }
+  ::-webkit-scrollbar-thumb { background: var(--color-scrollbar); border-radius: 0; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--color-scrollbar-hover); }
 
   input:-webkit-autofill {
-    -webkit-box-shadow: 0 0 0 30px #1a1a24 inset !important;
-    -webkit-text-fill-color: #d4d2ce !important;
+    -webkit-box-shadow: 0 0 0 30px var(--color-autofill-bg) inset !important;
+    -webkit-text-fill-color: var(--color-autofill-text) !important;
   }
 
   ::selection {
-    background: rgba(212, 165, 116, 0.2);
-    color: #f0efed;
+    background: var(--color-selection-bg);
+    color: var(--color-selection-text);
   }
+
 }
 
 @layer components {
@@ -47,9 +155,9 @@
     height: 1px;
     background: linear-gradient(90deg,
       transparent 0%,
-      rgba(212, 165, 116, 0.08) 20%,
-      rgba(212, 165, 116, 0.15) 50%,
-      rgba(212, 165, 116, 0.08) 80%,
+      rgba(var(--color-gold-400-rgb), 0.08) 20%,
+      rgba(var(--color-gold-400-rgb), 0.15) 50%,
+      rgba(var(--color-gold-400-rgb), 0.08) 80%,
       transparent 100%
     );
     position: relative;
@@ -62,16 +170,16 @@
     transform: translateX(-50%);
     width: 4px;
     height: 3px;
-    background: rgba(212, 165, 116, 0.15);
+    background: rgba(var(--color-gold-400-rgb), 0.15);
     border-radius: 50%;
   }
 
   /* ===== Cards — 古卷质感 ===== */
   .card {
-    background: linear-gradient(160deg, rgba(17, 17, 24, 0.95) 0%, rgba(10, 10, 15, 0.98) 100%);
-    border: 1px solid rgba(255, 255, 255, 0.05);
+    background: linear-gradient(160deg, rgba(var(--color-depth-800-rgb), 0.95) 0%, rgba(var(--color-depth-900-rgb), 0.98) 100%);
+    border: 1px solid rgba(var(--color-overlay-rgb), 0.05);
     border-radius: 0.5rem;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.15);
     transition: border-color 0.3s ease, box-shadow 0.3s ease;
     position: relative;
   }
@@ -83,7 +191,7 @@
     top: 15%;
     width: 2px;
     height: 70%;
-    background: linear-gradient(180deg, transparent, rgba(212, 165, 116, 0.06), transparent);
+    background: linear-gradient(180deg, transparent, rgba(var(--color-gold-400-rgb), 0.06), transparent);
     border-radius: 1px;
     opacity: 0;
     transition: opacity 0.3s ease;
@@ -97,50 +205,50 @@
     transition: all 0.3s ease;
   }
   .card-hover:hover {
-    border-color: rgba(212, 165, 116, 0.12);
-    box-shadow: 0 4px 16px rgba(0,0,0,0.5), 0 0 0 1px rgba(212,165,116,0.04);
+    border-color: rgba(var(--color-gold-400-rgb), 0.12);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.15), 0 0 0 1px rgba(var(--color-gold-400-rgb), 0.04);
     transform: translateY(-1px);
   }
 
   .card-gold {
-    border-color: rgba(212, 165, 116, 0.1);
-    background: linear-gradient(160deg, rgba(17, 17, 24, 0.95) 0%, rgba(10, 10, 15, 0.98) 100%);
+    border-color: rgba(var(--color-gold-400-rgb), 0.1);
+    background: linear-gradient(160deg, rgba(var(--color-depth-800-rgb), 0.95) 0%, rgba(var(--color-depth-900-rgb), 0.98) 100%);
   }
   .card-gold::before {
-    background: linear-gradient(180deg, transparent, rgba(212, 165, 116, 0.12), transparent);
+    background: linear-gradient(180deg, transparent, rgba(var(--color-gold-400-rgb), 0.12), transparent);
     opacity: 0.8;
   }
   .card-gold.card-hover:hover {
-    border-color: rgba(212, 165, 116, 0.22);
-    box-shadow: 0 4px 20px rgba(0,0,0,0.5), 0 0 0 1px rgba(212,165,116,0.08);
+    border-color: rgba(var(--color-gold-400-rgb), 0.22);
+    box-shadow: 0 4px 20px rgba(0,0,0,0.15), 0 0 0 1px rgba(var(--color-gold-400-rgb), 0.08);
   }
 
   .card-jade {
-    border-color: rgba(110, 231, 183, 0.08);
-    background: linear-gradient(160deg, rgba(17, 17, 24, 0.95) 0%, rgba(10, 10, 15, 0.98) 100%);
+    border-color: rgba(var(--color-jade-400-rgb), 0.08);
+    background: linear-gradient(160deg, rgba(var(--color-depth-800-rgb), 0.95) 0%, rgba(var(--color-depth-900-rgb), 0.98) 100%);
   }
   .card-jade::before {
-    background: linear-gradient(180deg, transparent, rgba(110, 231, 183, 0.1), transparent);
+    background: linear-gradient(180deg, transparent, rgba(var(--color-jade-400-rgb), 0.1), transparent);
     opacity: 0.8;
   }
 
   .card-title {
     @apply text-base font-bold mb-3;
-    color: #d4a574;
+    color: var(--color-gold-400);
     letter-spacing: 0.08em;
     font-family: "Noto Serif SC", "Source Han Serif SC", serif;
   }
 
   .card-subtitle {
     @apply text-xs font-medium;
-    color: #7c7974;
+    color: var(--color-depth-300);
   }
 
   /* Card with inner section */
   .card-section {
     @apply rounded-lg;
-    background: rgba(255, 255, 255, 0.02);
-    border: 1px solid rgba(255, 255, 255, 0.04);
+    background: rgba(var(--color-overlay-rgb), 0.02);
+    border: 1px solid rgba(var(--color-overlay-rgb), 0.04);
   }
 
   /* ===== Buttons — 笔墨丹青 ===== */
@@ -148,15 +256,15 @@
     @apply px-5 py-2.5 text-sm font-medium transition-all duration-200
            disabled:opacity-35 disabled:cursor-not-allowed;
     border-radius: 0.5rem;
-    background: rgba(212, 165, 116, 0.08);
-    color: #d4a574;
-    border: 1px solid rgba(212, 165, 116, 0.12);
+    background: rgba(var(--color-gold-400-rgb), 0.08);
+    color: var(--color-gold-400);
+    border: 1px solid rgba(var(--color-gold-400-rgb), 0.12);
     letter-spacing: 0.05em;
   }
   .btn-primary:hover:not(:disabled) {
-    background: rgba(212, 165, 116, 0.15);
-    border-color: rgba(212, 165, 116, 0.25);
-    box-shadow: 0 2px 12px rgba(212, 165, 116, 0.06);
+    background: rgba(var(--color-gold-400-rgb), 0.15);
+    border-color: rgba(var(--color-gold-400-rgb), 0.25);
+    box-shadow: 0 2px 12px rgba(var(--color-gold-400-rgb), 0.06);
   }
   .btn-primary:active:not(:disabled) {
     transform: scale(0.98);
@@ -166,14 +274,14 @@
     @apply px-5 py-2.5 text-sm font-medium transition-all duration-200
            disabled:opacity-35 disabled:cursor-not-allowed;
     border-radius: 0.5rem;
-    background: rgba(255, 255, 255, 0.02);
-    border: 1px solid rgba(255, 255, 255, 0.06);
-    color: #a8a5a0;
+    background: rgba(var(--color-overlay-rgb), 0.02);
+    border: 1px solid rgba(var(--color-overlay-rgb), 0.06);
+    color: var(--color-depth-200);
   }
   .btn-secondary:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.05);
-    border-color: rgba(255, 255, 255, 0.12);
-    color: #d4d2ce;
+    background: rgba(var(--color-overlay-rgb), 0.05);
+    border-color: rgba(var(--color-overlay-rgb), 0.12);
+    color: var(--color-depth-100);
   }
   .btn-secondary:active:not(:disabled) {
     transform: scale(0.98);
@@ -182,13 +290,13 @@
   .btn-danger {
     @apply px-5 py-2.5 text-sm font-medium transition-all duration-200;
     border-radius: 0.5rem;
-    background: rgba(220, 76, 60, 0.08);
-    border: 1px solid rgba(220, 76, 60, 0.12);
-    color: #dc4c3c;
+    background: rgba(var(--color-crimson-400-rgb), 0.08);
+    border: 1px solid rgba(var(--color-crimson-400-rgb), 0.12);
+    color: var(--color-crimson-400);
   }
   .btn-danger:hover {
-    background: rgba(220, 76, 60, 0.15);
-    border-color: rgba(220, 76, 60, 0.25);
+    background: rgba(var(--color-crimson-400-rgb), 0.15);
+    border-color: rgba(var(--color-crimson-400-rgb), 0.25);
   }
   .btn-danger:active {
     transform: scale(0.98);
@@ -197,15 +305,15 @@
   .btn-gold {
     @apply px-6 py-2.5 text-sm font-bold transition-all duration-200;
     border-radius: 0.5rem;
-    background: rgba(212, 165, 116, 0.08);
-    color: #d4a574;
-    border: 1px solid rgba(212, 165, 116, 0.15);
+    background: rgba(var(--color-gold-400-rgb), 0.08);
+    color: var(--color-gold-400);
+    border: 1px solid rgba(var(--color-gold-400-rgb), 0.15);
     letter-spacing: 0.05em;
   }
   .btn-gold:hover:not(:disabled) {
-    background: rgba(212, 165, 116, 0.18);
-    border-color: rgba(212, 165, 116, 0.3);
-    box-shadow: 0 2px 16px rgba(212, 165, 116, 0.08);
+    background: rgba(var(--color-gold-400-rgb), 0.18);
+    border-color: rgba(var(--color-gold-400-rgb), 0.3);
+    box-shadow: 0 2px 16px rgba(var(--color-gold-400-rgb), 0.08);
   }
   .btn-gold:active:not(:disabled) {
     transform: scale(0.98);
@@ -227,15 +335,15 @@
   .input-field {
     @apply w-full px-4 py-2.5 text-sm outline-none transition-all duration-200;
     border-radius: 0.5rem;
-    background: rgba(255, 255, 255, 0.02);
-    border: 1px solid rgba(255, 255, 255, 0.06);
-    color: #d4d2ce;
+    background: rgba(var(--color-overlay-rgb), 0.02);
+    border: 1px solid rgba(var(--color-overlay-rgb), 0.06);
+    color: var(--color-depth-100);
   }
   .input-field:focus {
-    border-color: rgba(212, 165, 116, 0.2);
-    box-shadow: 0 0 0 3px rgba(212, 165, 116, 0.04);
+    border-color: rgba(var(--color-gold-400-rgb), 0.2);
+    box-shadow: 0 0 0 3px rgba(var(--color-gold-400-rgb), 0.04);
   }
-  .input-field::placeholder { color: #565350; }
+  .input-field::placeholder { color: var(--color-depth-400); }
 
   /* ===== Progress Bars — 灵蕴条 ===== */
   .hp-bar {
@@ -249,12 +357,12 @@
 
   .exp-bar {
     @apply h-2 rounded overflow-hidden;
-    background: rgba(255, 255, 255, 0.04);
+    background: rgba(var(--color-overlay-rgb), 0.04);
   }
   .exp-bar-fill {
     @apply h-full rounded transition-all duration-300;
-    background: linear-gradient(90deg, #a07848, #d4a574);
-    box-shadow: 0 0 8px rgba(212, 165, 116, 0.1);
+    background: linear-gradient(90deg, var(--color-gold-600), var(--color-gold-400));
+    box-shadow: 0 0 8px rgba(var(--color-gold-400-rgb), 0.1);
     position: relative;
   }
   .exp-bar-fill::after {
@@ -262,17 +370,17 @@
     position: absolute;
     top: 0; left: 0; right: 0;
     height: 50%;
-    background: rgba(255, 255, 255, 0.06);
+    background: rgba(var(--color-overlay-text-rgb), 0.06);
     border-radius: 2px 2px 0 0;
   }
 
   .spirit-bar {
     @apply h-1.5 rounded overflow-hidden;
-    background: rgba(255, 255, 255, 0.04);
+    background: rgba(var(--color-overlay-rgb), 0.04);
   }
   .spirit-bar-fill {
     @apply h-full rounded transition-all duration-300;
-    background: linear-gradient(90deg, #3ab890, #6ee7b7);
+    background: linear-gradient(90deg, var(--color-jade-600), var(--color-jade-400));
     position: relative;
   }
   .spirit-bar-fill::after {
@@ -280,7 +388,7 @@
     position: absolute;
     top: 0; left: 0; right: 0;
     height: 50%;
-    background: rgba(255, 255, 255, 0.06);
+    background: rgba(var(--color-overlay-text-rgb), 0.06);
     border-radius: 2px 2px 0 0;
   }
 
@@ -306,17 +414,17 @@
   .realm-badge {
     @apply px-2.5 py-0.5 text-[10px] font-bold tracking-wider inline-block;
     border-radius: 0.25rem;
-    background: linear-gradient(135deg, rgba(212,165,116,0.1), rgba(212,165,116,0.03));
-    border: 1px solid rgba(212, 165, 116, 0.12);
-    color: #d4a574;
+    background: linear-gradient(135deg, rgba(var(--color-gold-400-rgb), 0.1), rgba(var(--color-gold-400-rgb), 0.03));
+    border: 1px solid rgba(var(--color-gold-400-rgb), 0.12);
+    color: var(--color-gold-400);
   }
 
   .realm-badge-sm {
     @apply px-2 py-0.5 text-[9px] font-bold tracking-wider inline-block;
     border-radius: 0.2rem;
-    background: rgba(212,165,116,0.06);
-    border: 1px solid rgba(212,165,116,0.08);
-    color: #d4a574;
+    background: rgba(var(--color-gold-400-rgb), 0.06);
+    border: 1px solid rgba(var(--color-gold-400-rgb), 0.08);
+    color: var(--color-gold-400);
   }
 
   /* ===== Mobile touch optimization ===== */
@@ -328,16 +436,16 @@
   .nav-item {
     @apply flex items-center gap-3 px-4 py-2.5 cursor-pointer transition-all duration-200;
     border-radius: 0.5rem;
-    color: #565350;
+    color: var(--color-depth-400);
     position: relative;
   }
   .nav-item:hover {
-    color: #d4d2ce;
-    background: rgba(255, 255, 255, 0.03);
+    color: var(--color-depth-100);
+    background: rgba(var(--color-overlay-rgb), 0.03);
   }
   .nav-item.active {
-    color: #d4a574;
-    background: rgba(212, 165, 116, 0.06);
+    color: var(--color-gold-400);
+    background: rgba(var(--color-gold-400-rgb), 0.06);
   }
   .nav-item.active::before {
     content: '';
@@ -348,8 +456,8 @@
     width: 3px;
     height: 18px;
     border-radius: 0 2px 2px 0;
-    background: #d4a574;
-    box-shadow: 0 0 6px rgba(212, 165, 116, 0.2);
+    background: var(--color-gold-400);
+    box-shadow: 0 0 6px rgba(var(--color-gold-400-rgb), 0.2);
   }
 
   /* ===== Animations — 灵气动效 ===== */
@@ -373,8 +481,8 @@
   .animate-float { animation: float 3s ease-in-out infinite; }
 
   @keyframes pulse-glow {
-    0%, 100% { box-shadow: 0 0 8px rgba(212, 165, 116, 0.06); }
-    50% { box-shadow: 0 0 20px rgba(212, 165, 116, 0.12); }
+    0%, 100% { box-shadow: 0 0 8px rgba(var(--color-gold-400-rgb), 0.06); }
+    50% { box-shadow: 0 0 20px rgba(var(--color-gold-400-rgb), 0.12); }
   }
   .animate-glow { animation: pulse-glow 2.5s ease-in-out infinite; }
 
@@ -416,11 +524,11 @@
   /* ===== Dividers ===== */
   .divider-gold {
     height: 1px;
-    background: linear-gradient(90deg, transparent, rgba(212, 165, 116, 0.1), transparent);
+    background: linear-gradient(90deg, transparent, rgba(var(--color-gold-400-rgb), 0.1), transparent);
   }
   .divider {
     height: 1px;
-    background: rgba(255, 255, 255, 0.04);
+    background: rgba(var(--color-overlay-rgb), 0.04);
   }
 
   /* ===== Scrollable container ===== */
@@ -429,7 +537,7 @@
     overflow-x: hidden;
   }
   .scroll-container::-webkit-scrollbar { width: 3px; }
-  .scroll-container::-webkit-scrollbar-thumb { background: #3a3836; border-radius: 0; }
+  .scroll-container::-webkit-scrollbar-thumb { background: var(--color-scrollbar); border-radius: 0; }
 
   /* ===== Chat drag handle ===== */
   .chat-drag-handle { cursor: ns-resize; }
@@ -452,17 +560,17 @@
   .stat-card {
     @apply p-3.5;
     border-radius: 0.5rem;
-    background: rgba(255, 255, 255, 0.02);
-    border: 1px solid rgba(255, 255, 255, 0.04);
+    background: rgba(var(--color-overlay-rgb), 0.02);
+    border: 1px solid rgba(var(--color-overlay-rgb), 0.04);
     transition: border-color 0.2s ease;
   }
   .stat-card:hover {
-    border-color: rgba(255, 255, 255, 0.08);
+    border-color: rgba(var(--color-overlay-rgb), 0.08);
   }
 
   .stat-label {
     @apply text-[10px] font-medium tracking-wider;
-    color: #7c7974;
+    color: var(--color-depth-300);
   }
   .stat-value {
     @apply text-lg font-bold mt-0.5;
@@ -472,37 +580,37 @@
   .tab {
     @apply px-4 py-2 text-xs font-medium transition-all duration-200 cursor-pointer;
     border-radius: 0.4rem;
-    color: #565350;
+    color: var(--color-depth-400);
     letter-spacing: 0.05em;
     position: relative;
   }
   .tab:hover {
-    color: #a8a5a0;
-    background: rgba(255, 255, 255, 0.02);
+    color: var(--color-depth-200);
+    background: rgba(var(--color-overlay-rgb), 0.02);
   }
   .tab.active {
-    color: #d4a574;
-    background: rgba(212, 165, 116, 0.06);
+    color: var(--color-gold-400);
+    background: rgba(var(--color-gold-400-rgb), 0.06);
   }
 
   /* ===== Tag / Chip ===== */
   .tag {
     @apply inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium;
     border-radius: 0.3rem;
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.05);
-    color: #7c7974;
+    background: rgba(var(--color-overlay-rgb), 0.03);
+    border: 1px solid rgba(var(--color-overlay-rgb), 0.05);
+    color: var(--color-depth-300);
   }
 
   /* ===== Section heading ===== */
   .section-title {
     @apply text-sm font-bold tracking-wider;
-    color: #a8a5a0;
+    color: var(--color-depth-200);
   }
 
   .section-title-gold {
     @apply text-sm font-bold tracking-wider;
-    color: #d4a574;
+    color: var(--color-gold-400);
   }
 
   /* ===== Decorative corner marks — 装饰角标 ===== */
@@ -514,7 +622,7 @@
     content: '◆';
     position: absolute;
     font-size: 4px;
-    color: rgba(212, 165, 116, 0.12);
+    color: rgba(var(--color-gold-400-rgb), 0.12);
   }
   .corner-mark::before { top: 4px; left: 4px; }
   .corner-mark::after { bottom: 4px; right: 4px; }
@@ -533,8 +641,8 @@
     height: 22px;
     border-radius: 4px;
     overflow: hidden;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(110, 231, 183, 0.08);
+    background: rgba(var(--color-overlay-rgb), 0.04);
+    border: 1px solid rgba(var(--color-jade-400-rgb), 0.08);
     position: relative;
   }
   .battle-hp-ally-fill {
@@ -549,7 +657,7 @@
     position: absolute;
     top: 0; left: 0; right: 0;
     height: 40%;
-    background: rgba(255, 255, 255, 0.08);
+    background: rgba(var(--color-overlay-text-rgb), 0.08);
     border-radius: 4px 4px 0 0;
   }
   .battle-hp-ally-danger .battle-hp-ally-fill {
@@ -560,15 +668,15 @@
     height: 22px;
     border-radius: 4px;
     overflow: hidden;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(212, 165, 116, 0.08);
+    background: rgba(var(--color-overlay-rgb), 0.04);
+    border: 1px solid rgba(var(--color-gold-400-rgb), 0.08);
     position: relative;
   }
   .battle-hp-enemy-fill {
     height: 100%;
     border-radius: 4px;
     transition: width 0.5s ease-out;
-    background: linear-gradient(90deg, #b8865a, #d4a574);
+    background: linear-gradient(90deg, var(--color-gold-600), var(--color-gold-400));
     position: relative;
   }
   .battle-hp-enemy-fill::after {
@@ -576,7 +684,7 @@
     position: absolute;
     top: 0; left: 0; right: 0;
     height: 40%;
-    background: rgba(255, 255, 255, 0.06);
+    background: rgba(var(--color-overlay-text-rgb), 0.06);
     border-radius: 4px 4px 0 0;
   }
 
@@ -595,10 +703,10 @@
   }
 
   .battle-card {
-    background: linear-gradient(160deg, rgba(17, 17, 24, 0.95) 0%, rgba(10, 10, 15, 0.98) 100%);
-    border: 1px solid rgba(255, 255, 255, 0.04);
+    background: linear-gradient(160deg, rgba(var(--color-depth-800-rgb), 0.95) 0%, rgba(var(--color-depth-900-rgb), 0.98) 100%);
+    border: 1px solid rgba(var(--color-overlay-rgb), 0.04);
     border-radius: 0.5rem;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.15);
     position: relative;
   }
   .battle-card::before {
@@ -608,7 +716,7 @@
     top: 10%;
     width: 2px;
     height: 80%;
-    background: linear-gradient(180deg, transparent, rgba(110, 231, 183, 0.08), transparent);
+    background: linear-gradient(180deg, transparent, rgba(var(--color-jade-400-rgb), 0.08), transparent);
     border-radius: 1px;
   }
 

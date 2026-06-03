@@ -11,9 +11,9 @@ function handleUpdate() {
 <template>
   <Teleport to="body">
     <div class="fixed inset-0 z-[60] flex items-center justify-center p-4"
-         style="background: rgba(5,5,8,0.92)">
+         style="background: var(--bg-modal-overlay)">
       <div class="w-full max-w-sm animate-fade-in overflow-hidden rounded-lg border"
-           style="border-color: rgba(110,231,183,0.15); background: linear-gradient(160deg, rgba(17,17,24,0.98) 0%, rgba(10,10,15,0.99) 100%); box-shadow: 0 0 60px rgba(110,231,183,0.06);">
+           style="border-color: rgba(110,231,183,0.15); background: var(--bg-modal-content); box-shadow: 0 0 60px rgba(110,231,183,0.06);">
         <!-- Decorative top line -->
         <div class="h-px bg-gradient-to-r from-transparent via-jade-400/20 to-transparent mx-5"></div>
 

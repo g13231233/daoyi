@@ -118,7 +118,7 @@ async function handleTeamLink(teamId: string) {
       ui.showToast(r.message || '加入失败', 'error')
     }
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '加入失败', 'error')
+    ui.showToast(e?.message || '加入失败', 'error')
   }
 }
 
@@ -179,7 +179,7 @@ function closePlayerPopup() {
   <div
     v-if="!ui.chatExpanded"
     class="fixed lg:bottom-0 left-0 lg:left-60 right-0 lg:right-[360px] z-30 flex items-center cursor-pointer select-none transition-all duration-200 hover:bg-depth-800/40 chat-bottom-bar"
-    style="height: 28px; background: rgba(10,10,15,0.92); border-top: 1px solid rgba(255,255,255,0.04); backdrop-filter: blur(8px);"
+    style="height: 28px; background: var(--bg-mobile-nav); border-top-color: var(--border-subtle); backdrop-filter: blur(8px);"
     @click="ui.toggleChat()"
   >
     <span v-if="lastMessage" class="flex-1 truncate text-[11px] text-depth-500 px-2 leading-none">
@@ -205,8 +205,8 @@ function closePlayerPopup() {
     class="fixed lg:bottom-0 left-0 lg:left-60 right-0 lg:right-[360px] z-30 flex flex-col chat-bottom-bar"
     :style="{
       height: ui.chatHeight + 'px',
-      background: 'rgba(10,10,15,0.96)',
-      borderTop: '1px solid rgba(255,255,255,0.04)',
+      background: 'var(--bg-mobile-nav)',
+      borderTop: '1px solid var(--border-subtle)',
       backdropFilter: 'blur(16px)',
     }"
   >
@@ -219,7 +219,7 @@ function closePlayerPopup() {
     ></div>
 
     <!-- Header + Minimize -->
-    <div class="flex px-3 pt-2 pb-1.5 items-center" style="border-bottom: 1px solid rgba(255,255,255,0.04)">
+    <div class="flex px-3 pt-2 pb-1.5 items-center" style="border-bottom: 1px solid var(--border-subtle);">
       <span class="text-[11px] tracking-wider text-depth-400">聊天</span>
       <div class="flex-1"></div>
       <button
@@ -234,7 +234,7 @@ function closePlayerPopup() {
       ref="chatListRef"
       class="flex-1 overflow-y-auto px-3 py-2 space-y-1 scroll-container"
     >
-      <div v-for="(msg, idx) in messages" :key="idx" class="flex items-start py-0.5 leading-tight">
+      <div v-for="(msg, idx) in messages" :key="idx" class="flex items-baseline py-0.5 leading-tight">
         <span v-if="msg.characterId" class="shrink-0 cursor-pointer" @click="showPlayerInfo(msg.characterId, msg.from)">
           <span v-if="msg.activeTitleName" class="text-[11px] font-bold font-ink" :style="titleTextStyle('gold')">【{{ msg.activeTitleName }}】</span>
           <span class="text-gold-400 font-bold text-[11px] hover:text-gold-300">{{ msg.from }}:</span>
@@ -270,7 +270,7 @@ function closePlayerPopup() {
     <!-- Input Bar -->
     <div
       class="flex gap-2 p-2.5 items-center"
-      style="border-top: 1px solid rgba(255,255,255,0.04)"
+      style="border-top: 1px solid var(--border-subtle);"
     >
       <input
         v-model="inputMessage"
@@ -287,7 +287,7 @@ function closePlayerPopup() {
     <div
       v-if="showPlayerPopup"
       class="fixed inset-0 z-50 flex items-center justify-center"
-      style="background: rgba(0,0,0,0.6)"
+      style="background: var(--bg-dark-overlay)"
       @click.self="closePlayerPopup"
     >
       <div class="card p-5 min-w-[220px] max-w-[300px] animate-fade-in" @click.stop>
@@ -321,8 +321,8 @@ function closePlayerPopup() {
 
 <style scoped>
 select option {
-  background: #1a1a24;
-  color: #d4d2ce;
+  background: var(--color-depth-700);
+  color: var(--color-depth-100);
 }
 
 @media (max-width: 1023px) {

@@ -2,8 +2,8 @@
 import { ref, onMounted } from 'vue'
 import { useCharacterStore } from '../stores/character'
 import { useUiStore } from '../stores/ui'
-import { getSkills, equipSkill, unequipSkill, decomposeSkills } from '../services/gameApi'
-import { QUALITY_HEX, qualityTextStyle } from '../utils/constants'
+import { getSkills, equipSkill, unequipSkill } from '../services/gameApi'
+import { QUALITY_HEX, qualityTextStyle, qBorder, REALMS } from '../utils/constants'
 
 const characterStore = useCharacterStore()
 const ui = useUiStore()
@@ -11,6 +11,12 @@ const skillsData = ref<any>(null)
 const loading = ref(false)
 const realmOrder = ['练气','筑基','金丹','元婴','化神','炼虚','合体','大乘','渡劫','仙尊','圣尊','道尊']
 const currentSlots = () => characterStore.character ? Math.min(realmOrder.indexOf(characterStore.character.realm)+1, 5) : 1
+const activeCount = () => characterStore.character?.equippedSkills?.length
+  ? skillsData.value?.skills?.filter((s: any) => characterStore.character?.equippedSkills?.includes(s._id) && s.skillType === 'active').length
+  : 0
+const passiveCount = () => characterStore.character?.equippedSkills?.length
+  ? skillsData.value?.skills?.filter((s: any) => characterStore.character?.equippedSkills?.includes(s._id) && s.skillType === 'passive').length
+  : 0
 const isSkillEquipped = (skillId: string) => {
   return characterStore.character?.equippedSkills?.includes(skillId) || false
 }
@@ -27,24 +33,13 @@ async function loadSkills() {
   } catch(e){console.error(e)}
   finally{loading.value=false}
 }
-async function hEquip(id:string) { try{await equipSkill(id); ui.showToast('装备成功','success'); await Promise.all([loadSkills(), characterStore.fetchCharacter()])}catch(e:any){ui.showToast(e?.response?.data?.message||'装备失败','error')} }
-async function hUnequip(id:string) { try{await unequipSkill(id); ui.showToast('卸下成功','success'); await Promise.all([loadSkills(), characterStore.fetchCharacter()])}catch(e:any){ui.showToast(e?.response?.data?.message||'卸下失败','error')} }
+async function hEquip(id:string) { try{await equipSkill(id); ui.showToast('装备成功','success'); await Promise.all([loadSkills(), characterStore.fetchCharacter()])}catch(e:any){ui.showToast(e?.message||'装备失败','error')} }
+async function hUnequip(id:string) { try{await unequipSkill(id); ui.showToast('卸下成功','success'); await Promise.all([loadSkills(), characterStore.fetchCharacter()])}catch(e:any){ui.showToast(e?.message||'卸下失败','error')} }
 function skillCardStyle(rarity: string): Record<string, string> {
-  const hex = QUALITY_HEX[rarity]
-  if (!hex || rarity === '白色') return {}
-  return { borderColor: `${hex}44` }
+  if (rarity === '白色') return {}
+  return qBorder(rarity)
 }
-async function hDecompose(id:string) {
-  try{
-    const r:any = await decomposeSkills([id])
-    const d = r.data || {}
-    const parts: string[] = []
-    if (d.obtainedScrolls > 0) parts.push(`获得 ${d.obtainedScrolls} 功法残卷`)
-    if (d.failed > 0) parts.push(`${d.failed} 本失败`)
-    ui.showToast(parts.length ? parts.join('，') : '分解成功', 'success')
-    loadSkills()
-  }catch(e:any){ui.showToast(e?.response?.data?.message||'分解失败','error')}
-}
+
 </script>
 
 <template>
@@ -71,7 +66,7 @@ async function hDecompose(id:string) {
       <div class="card p-5 md:p-6 animate-fade-in">
         <div class="flex items-center justify-between mb-4">
           <h2 class="card-title mb-0">已获取功法</h2>
-          <span class="text-xs text-depth-400 bg-white/[0.03] px-2.5 py-1 rounded">功法槽: {{ currentSlots() }}/5</span>
+          <span class="text-xs text-depth-400 bg-white/[0.03] px-2.5 py-1 rounded whitespace-nowrap">主动 {{ activeCount() }}/1 · 被动 {{ passiveCount() }}/4 · 共 {{ currentSlots() }}/5</span>
         </div>
 
         <div v-if="!skillsData?.skills?.length" class="text-center py-12">
@@ -95,7 +90,6 @@ async function hDecompose(id:string) {
             <div class="flex gap-1.5 shrink-0">
               <button v-if="!isSkillEquipped(sk._id)" class="btn-primary text-[10px] px-2.5 py-1.5 rounded-lg" @click="hEquip(sk._id)">装备</button>
               <button v-else class="btn-secondary text-[10px] px-2.5 py-1.5 rounded-lg" @click="hUnequip(sk._id)">卸下</button>
-              <button class="btn-danger text-[10px] px-2.5 py-1.5 rounded-lg" @click="hDecompose(sk._id)">分解</button>
             </div>
           </div>
         </div>

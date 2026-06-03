@@ -59,6 +59,10 @@ const SkillSchema = new mongoose_1.Schema({
         default: 1,
         min: 1,
     },
+    locked: {
+        type: Boolean,
+        default: false,
+    },
 }, {
     timestamps: true,
 });

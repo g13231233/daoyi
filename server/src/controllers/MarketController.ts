@@ -39,11 +39,12 @@ export class MarketController {
   async listings(req: Request, res: Response, next: NextFunction) {
     try {
       await requireCharacter(req.user!.userId);
-      const { itemType, quality, search, page, pageSize } = req.query;
+      const { itemType, quality, search, sortBy, page, pageSize } = req.query;
       const result = await marketService.getListings({
         itemType: itemType as string,
         quality: quality as string,
         search: search as string,
+        sortBy: sortBy as string,
         page: page ? parseInt(page as string) : undefined,
         pageSize: pageSize ? parseInt(pageSize as string) : undefined,
       });
@@ -58,6 +59,26 @@ export class MarketController {
       const characterId = (await requireCharacter(req.user!.userId))._id;
       const result = await marketService.getMyListings(characterId);
       res.json({ code: 0, message: '成功', data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async marketInfo(req: Request, res: Response, next: NextFunction) {
+    try {
+      const characterId = (await requireCharacter(req.user!.userId))._id;
+      const result = await marketService.getMarketInfo(characterId);
+      res.json({ code: 0, message: '成功', data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async expandSlot(req: Request, res: Response, next: NextFunction) {
+    try {
+      const characterId = (await requireCharacter(req.user!.userId))._id;
+      const result = await marketService.expandSlot(characterId);
+      res.json({ code: 0, message: '货架扩展成功', data: result });
     } catch (error) {
       next(error);
     }

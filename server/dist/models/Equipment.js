@@ -72,6 +72,11 @@ const EquipmentSchema = new mongoose_1.Schema({
             type: { type: String, required: true },
             value: { type: Number, required: true },
         }],
+    enchant: {
+        type: { type: String },
+        value: { type: Number },
+        label: { type: String },
+    },
     isEquipped: {
         type: Boolean,
         default: false,
@@ -80,7 +85,11 @@ const EquipmentSchema = new mongoose_1.Schema({
         type: Number,
         default: 0,
         min: 0,
-        max: 10,
+        max: 20,
+    },
+    locked: {
+        type: Boolean,
+        default: false,
     },
 }, {
     timestamps: true,
@@ -89,9 +98,14 @@ EquipmentSchema.index({ characterId: 1 });
 EquipmentSchema.index({ characterId: 1, isEquipped: 1 });
 // Virtual: real equipment piece name
 EquipmentSchema.virtual('itemName').get(function () {
-    const names = game_1.EQUIPMENT_PIECE_NAMES[this.setName];
+    const baseName = (0, game_1.stripSetQuality)(this.setName);
+    const names = game_1.EQUIPMENT_PIECE_NAMES[baseName];
     if (!names)
-        return `${this.setName.replace('套装', '')}${this.slotName}`;
+        return `${baseName.replace('套装', '')}${this.slotName}`;
+    // If slotName is already a known piece name (e.g. "混沌剑"), return directly
+    const knownPieceNames = new Set(Object.values(names));
+    if (knownPieceNames.has(this.slotName))
+        return this.slotName;
     // Try direct lookup (for records stored with internal slot names)
     if (names[this.slotName])
         return names[this.slotName];
@@ -105,7 +119,7 @@ EquipmentSchema.virtual('itemName').get(function () {
     if (internalKey && names[internalKey])
         return names[internalKey];
     // Fallback for unknown combinations
-    return `${this.setName.replace('套装', '')}${this.slotName}`;
+    return `${baseName.replace('套装', '')}${this.slotName}`;
 });
 // Include virtuals in JSON output
 EquipmentSchema.set('toJSON', { virtuals: true });

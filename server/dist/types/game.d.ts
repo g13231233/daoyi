@@ -7,69 +7,9 @@ export declare const REALMS: readonly ["练气", "筑基", "金丹", "元婴", "
 export type Realm = typeof REALMS[number];
 export declare const SKILL_RARITIES: readonly ["白色", "绿色", "蓝色", "紫色", "金色", "红色", "彩色"];
 export type SkillRarity = typeof SKILL_RARITIES[number];
-export declare const PILL_TYPES: readonly ["突破丹", "疏经丹", "活血丹", "攻法丹", "防法丹", "龙涎丹", "浩元丹", "云虚丹", "玄清丹", "金鼎丹", "辟邪丹", "体力丹", "混元丹"];
-export declare const ITEM_TYPES: readonly ["功法残卷", "天机密令", "仙界令牌", "挑战书", "万神帖", "灵石"];
+export declare const PILL_TYPES: readonly ["突破丹", "疏经丹", "活血丹", "攻法丹", "防法丹", "龙涎丹", "浩元丹", "云虚丹", "玄清丹", "金鼎丹", "辟邪丹", "体力丹", "混元丹", "涅槃丹", "鸿蒙丹", "忘尘丹"];
+export declare const ITEM_TYPES: readonly ["功法残卷", "天机密令", "仙界令牌", "挑战书", "灵石", "天界令牌"];
 export type PillType = typeof PILL_TYPES[number];
-export interface WorldBossSkill {
-    name: string;
-    type: 'passive' | 'active';
-    description: string;
-}
-export interface IWorldBossConfig {
-    id: string;
-    name: string;
-    type: 'shenshou' | 'shengshou' | 'moshou';
-    combatType: 'defense' | 'balance' | 'aggressive';
-    baseHp: number;
-    baseAttack: number;
-    baseDefense: number;
-    critRate: number;
-    critDmg: number;
-    skills: WorldBossSkill[];
-    timeLimit: number;
-    minRealm: string;
-}
-export interface ParticipantData {
-    characterId: string;
-    name: string;
-    realm: string;
-    totalDamage: number;
-    reviveCount: number;
-    enterCount: number;
-    isInBattle: boolean;
-    isHunting: boolean;
-    joinedAt: Date;
-    lastEnterAt: Date;
-}
-export interface DamageRankEntry {
-    rank: number;
-    characterId: string;
-    name: string;
-    totalDamage: number;
-}
-export interface RewardItem {
-    itemId: string;
-    itemName: string;
-    quantity: number;
-}
-export interface IBattleReward {
-    sessionId: string;
-    characterId: string;
-    rank: number;
-    totalDamage: number;
-    isKilled: boolean;
-    items: RewardItem[];
-    exp: number;
-    spiritStone?: number;
-    createdAt: Date;
-}
-export type BossInstanceStatus = 'prepare' | 'fighting' | 'reward' | 'cooldown';
-export declare const WORLD_BOSS_CONFIGS: IWorldBossConfig[];
-export declare const BOSS_COMBAT_MULTIPLIERS: Record<string, {
-    hp: number;
-    attack: number;
-    defense: number;
-}>;
 export interface Attributes {
     hp: number;
     attack: number;
@@ -79,6 +19,8 @@ export interface Attributes {
     critDmg: number;
     dodge: number;
     speed: number;
+    hit: number;
+    fortune: number;
 }
 export interface AttributeParts {
     base: Attributes;
@@ -100,6 +42,8 @@ export interface AttributeParts {
         hpRegen: number;
         attackBoost: number;
         defenseBoost: number;
+        skillBoost: number;
+        allStatsBoostPct: number;
     };
 }
 export interface AffixEntry {
@@ -178,343 +122,93 @@ export declare const MAP_CONFIG: ({
     equipDropRate: number;
     qualityRatio: {
         白色: number;
-        绿色?: undefined;
-        蓝色?: undefined;
-        紫色?: undefined;
-        金色?: undefined;
-        红色?: undefined;
-    };
-    skillDropRate: number;
-    skillQualityRatio: {
-        白色: number;
-        绿色?: undefined;
-        蓝色?: undefined;
-        紫色?: undefined;
-        金色?: undefined;
-        红色?: undefined;
-    };
-    pillDropRate?: undefined;
-    pillQualityRatio?: undefined;
-} | {
-    id: number;
-    name: string;
-    type: string;
-    unlockRealm: string;
-    monsterCount: number;
-    monsterIds: number[];
-    waves: {
-        1: number[];
-        2: number[];
-        3: number[];
-    };
-    equipDropRate: number;
-    pillDropRate: number;
-    pillQualityRatio: {
-        白色: number;
-        绿色?: undefined;
-        蓝色?: undefined;
-        紫色?: undefined;
-        金色?: undefined;
-        红色?: undefined;
-    };
-    skillDropRate: number;
-    skillQualityRatio: {
-        白色: number;
-        绿色?: undefined;
-        蓝色?: undefined;
-        紫色?: undefined;
-        金色?: undefined;
-        红色?: undefined;
-    };
-    qualityRatio?: undefined;
-} | {
-    id: number;
-    name: string;
-    type: string;
-    unlockRealm: string;
-    monsterCount: number;
-    monsterIds: number[];
-    waves: {
-        1: number[];
-        2: number[];
-        3: number[];
-    };
-    equipDropRate: number;
-    qualityRatio: {
-        白色: number;
-        绿色: number;
-        蓝色?: undefined;
-        紫色?: undefined;
-        金色?: undefined;
-        红色?: undefined;
-    };
-    skillDropRate: number;
-    skillQualityRatio: {
-        白色: number;
-        绿色: number;
-        蓝色?: undefined;
-        紫色?: undefined;
-        金色?: undefined;
-        红色?: undefined;
-    };
-    pillDropRate?: undefined;
-    pillQualityRatio?: undefined;
-} | {
-    id: number;
-    name: string;
-    type: string;
-    unlockRealm: string;
-    monsterCount: number;
-    monsterIds: number[];
-    waves: {
-        1: number[];
-        2: number[];
-        3: number[];
-    };
-    equipDropRate: number;
-    pillDropRate: number;
-    pillQualityRatio: {
-        白色: number;
-        绿色: number;
-        蓝色?: undefined;
-        紫色?: undefined;
-        金色?: undefined;
-        红色?: undefined;
-    };
-    skillDropRate: number;
-    skillQualityRatio: {
-        白色: number;
-        绿色: number;
-        蓝色?: undefined;
-        紫色?: undefined;
-        金色?: undefined;
-        红色?: undefined;
-    };
-    qualityRatio?: undefined;
-} | {
-    id: number;
-    name: string;
-    type: string;
-    unlockRealm: string;
-    monsterCount: number;
-    monsterIds: number[];
-    waves: {
-        1: number[];
-        2: number[];
-        3: number[];
-    };
-    equipDropRate: number;
-    qualityRatio: {
-        白色: number;
         绿色: number;
         蓝色: number;
-        紫色?: undefined;
-        金色?: undefined;
-        红色?: undefined;
-    };
-    skillDropRate: number;
-    skillQualityRatio: {
-        白色: number;
-        绿色: number;
-        蓝色: number;
-        紫色?: undefined;
-        金色?: undefined;
-        红色?: undefined;
-    };
-    pillDropRate?: undefined;
-    pillQualityRatio?: undefined;
-} | {
-    id: number;
-    name: string;
-    type: string;
-    unlockRealm: string;
-    monsterCount: number;
-    monsterIds: number[];
-    waves: {
-        1: number[];
-        2: number[];
-        3: number[];
-    };
-    equipDropRate: number;
-    pillDropRate: number;
-    pillQualityRatio: {
-        白色: number;
-        绿色: number;
-        蓝色: number;
-        紫色?: undefined;
-        金色?: undefined;
-        红色?: undefined;
-    };
-    skillDropRate: number;
-    skillQualityRatio: {
-        白色: number;
-        绿色: number;
-        蓝色: number;
-        紫色?: undefined;
-        金色?: undefined;
-        红色?: undefined;
-    };
-    qualityRatio?: undefined;
-} | {
-    id: number;
-    name: string;
-    type: string;
-    unlockRealm: string;
-    monsterCount: number;
-    monsterIds: number[];
-    waves: {
-        1: number[];
-        2: number[];
-        3: number[];
-    };
-    equipDropRate: number;
-    qualityRatio: {
-        白色: number;
-        绿色: number;
-        蓝色: number;
-        紫色: number;
-        金色?: undefined;
-        红色?: undefined;
-    };
-    skillDropRate: number;
-    skillQualityRatio: {
-        白色: number;
-        绿色: number;
-        蓝色: number;
-        紫色: number;
-        金色?: undefined;
-        红色?: undefined;
-    };
-    pillDropRate?: undefined;
-    pillQualityRatio?: undefined;
-} | {
-    id: number;
-    name: string;
-    type: string;
-    unlockRealm: string;
-    monsterCount: number;
-    monsterIds: number[];
-    waves: {
-        1: number[];
-        2: number[];
-        3: number[];
-    };
-    equipDropRate: number;
-    pillDropRate: number;
-    pillQualityRatio: {
-        白色: number;
-        绿色: number;
-        蓝色: number;
-        紫色: number;
-        金色?: undefined;
-        红色?: undefined;
-    };
-    skillDropRate: number;
-    skillQualityRatio: {
-        白色: number;
-        绿色: number;
-        蓝色: number;
-        紫色: number;
-        金色?: undefined;
-        红色?: undefined;
-    };
-    qualityRatio?: undefined;
-} | {
-    id: number;
-    name: string;
-    type: string;
-    unlockRealm: string;
-    monsterCount: number;
-    monsterIds: number[];
-    waves: {
-        1: number[];
-        2: number[];
-        3: number[];
-    };
-    equipDropRate: number;
-    qualityRatio: {
-        白色: number;
-        绿色: number;
-        蓝色: number;
-        紫色: number;
-        金色: number;
-        红色?: undefined;
-    };
-    skillDropRate: number;
-    skillQualityRatio: {
-        白色: number;
-        绿色: number;
-        蓝色: number;
-        紫色: number;
-        金色: number;
-        红色?: undefined;
-    };
-    pillDropRate?: undefined;
-    pillQualityRatio?: undefined;
-} | {
-    id: number;
-    name: string;
-    type: string;
-    unlockRealm: string;
-    monsterCount: number;
-    monsterIds: number[];
-    waves: {
-        1: number[];
-        2: number[];
-        3: number[];
-    };
-    equipDropRate: number;
-    pillDropRate: number;
-    pillQualityRatio: {
-        白色: number;
-        绿色: number;
-        蓝色: number;
-        紫色: number;
-        金色: number;
-        红色?: undefined;
-    };
-    skillDropRate: number;
-    skillQualityRatio: {
-        白色: number;
-        绿色: number;
-        蓝色: number;
-        紫色: number;
-        金色: number;
-        红色?: undefined;
-    };
-    qualityRatio?: undefined;
-} | {
-    id: number;
-    name: string;
-    type: string;
-    unlockRealm: string;
-    monsterCount: number;
-    monsterIds: number[];
-    waves: {
-        1: number[];
-        2: number[];
-        3: number[];
-    };
-    equipDropRate: number;
-    qualityRatio: {
         紫色: number;
         金色: number;
         红色: number;
-        白色?: undefined;
-        绿色?: undefined;
-        蓝色?: undefined;
+        彩色: number;
     };
     skillDropRate: number;
     skillQualityRatio: {
+        白色: number;
+        绿色?: undefined;
+        蓝色?: undefined;
+        紫色?: undefined;
+        金色?: undefined;
+        红色?: undefined;
+        彩色?: undefined;
+    };
+    herbDropRate?: undefined;
+    herbQualityRatio?: undefined;
+} | {
+    id: number;
+    name: string;
+    type: string;
+    unlockRealm: string;
+    monsterCount: number;
+    monsterIds: number[];
+    waves: {
+        1: number[];
+        2: number[];
+        3: number[];
+    };
+    equipDropRate: number;
+    herbDropRate: number;
+    herbQualityRatio: {
+        白色: number;
+        绿色?: undefined;
+        蓝色?: undefined;
+        紫色?: undefined;
+        金色?: undefined;
+        红色?: undefined;
+        彩色?: undefined;
+    };
+    skillDropRate: number;
+    skillQualityRatio: {
+        白色: number;
+        绿色?: undefined;
+        蓝色?: undefined;
+        紫色?: undefined;
+        金色?: undefined;
+        红色?: undefined;
+        彩色?: undefined;
+    };
+    qualityRatio?: undefined;
+} | {
+    id: number;
+    name: string;
+    type: string;
+    unlockRealm: string;
+    monsterCount: number;
+    monsterIds: number[];
+    waves: {
+        1: number[];
+        2: number[];
+        3: number[];
+    };
+    equipDropRate: number;
+    qualityRatio: {
         白色: number;
         绿色: number;
         蓝色: number;
         紫色: number;
         金色: number;
         红色: number;
+        彩色: number;
     };
-    pillDropRate?: undefined;
-    pillQualityRatio?: undefined;
+    skillDropRate: number;
+    skillQualityRatio: {
+        白色: number;
+        绿色: number;
+        蓝色?: undefined;
+        紫色?: undefined;
+        金色?: undefined;
+        红色?: undefined;
+        彩色?: undefined;
+    };
+    herbDropRate?: undefined;
+    herbQualityRatio?: undefined;
 } | {
     id: number;
     name: string;
@@ -528,14 +222,252 @@ export declare const MAP_CONFIG: ({
         3: number[];
     };
     equipDropRate: number;
-    pillDropRate: number;
-    pillQualityRatio: {
+    herbDropRate: number;
+    herbQualityRatio: {
+        白色: number;
+        绿色: number;
+        蓝色?: undefined;
+        紫色?: undefined;
+        金色?: undefined;
+        红色?: undefined;
+        彩色?: undefined;
+    };
+    skillDropRate: number;
+    skillQualityRatio: {
+        白色: number;
+        绿色: number;
+        蓝色?: undefined;
+        紫色?: undefined;
+        金色?: undefined;
+        红色?: undefined;
+        彩色?: undefined;
+    };
+    qualityRatio?: undefined;
+} | {
+    id: number;
+    name: string;
+    type: string;
+    unlockRealm: string;
+    monsterCount: number;
+    monsterIds: number[];
+    waves: {
+        1: number[];
+        2: number[];
+        3: number[];
+    };
+    equipDropRate: number;
+    qualityRatio: {
         白色: number;
         绿色: number;
         蓝色: number;
         紫色: number;
         金色: number;
         红色: number;
+        彩色: number;
+    };
+    skillDropRate: number;
+    skillQualityRatio: {
+        白色: number;
+        绿色: number;
+        蓝色: number;
+        紫色?: undefined;
+        金色?: undefined;
+        红色?: undefined;
+        彩色?: undefined;
+    };
+    herbDropRate?: undefined;
+    herbQualityRatio?: undefined;
+} | {
+    id: number;
+    name: string;
+    type: string;
+    unlockRealm: string;
+    monsterCount: number;
+    monsterIds: number[];
+    waves: {
+        1: number[];
+        2: number[];
+        3: number[];
+    };
+    equipDropRate: number;
+    herbDropRate: number;
+    herbQualityRatio: {
+        白色: number;
+        绿色: number;
+        蓝色: number;
+        紫色?: undefined;
+        金色?: undefined;
+        红色?: undefined;
+        彩色?: undefined;
+    };
+    skillDropRate: number;
+    skillQualityRatio: {
+        白色: number;
+        绿色: number;
+        蓝色: number;
+        紫色?: undefined;
+        金色?: undefined;
+        红色?: undefined;
+        彩色?: undefined;
+    };
+    qualityRatio?: undefined;
+} | {
+    id: number;
+    name: string;
+    type: string;
+    unlockRealm: string;
+    monsterCount: number;
+    monsterIds: number[];
+    waves: {
+        1: number[];
+        2: number[];
+        3: number[];
+    };
+    equipDropRate: number;
+    qualityRatio: {
+        白色: number;
+        绿色: number;
+        蓝色: number;
+        紫色: number;
+        金色: number;
+        红色: number;
+        彩色: number;
+    };
+    skillDropRate: number;
+    skillQualityRatio: {
+        白色: number;
+        绿色: number;
+        蓝色: number;
+        紫色: number;
+        金色?: undefined;
+        红色?: undefined;
+        彩色?: undefined;
+    };
+    herbDropRate?: undefined;
+    herbQualityRatio?: undefined;
+} | {
+    id: number;
+    name: string;
+    type: string;
+    unlockRealm: string;
+    monsterCount: number;
+    monsterIds: number[];
+    waves: {
+        1: number[];
+        2: number[];
+        3: number[];
+    };
+    equipDropRate: number;
+    herbDropRate: number;
+    herbQualityRatio: {
+        白色: number;
+        绿色: number;
+        蓝色: number;
+        紫色: number;
+        金色?: undefined;
+        红色?: undefined;
+        彩色?: undefined;
+    };
+    skillDropRate: number;
+    skillQualityRatio: {
+        白色: number;
+        绿色: number;
+        蓝色: number;
+        紫色: number;
+        金色?: undefined;
+        红色?: undefined;
+        彩色?: undefined;
+    };
+    qualityRatio?: undefined;
+} | {
+    id: number;
+    name: string;
+    type: string;
+    unlockRealm: string;
+    monsterCount: number;
+    monsterIds: number[];
+    waves: {
+        1: number[];
+        2: number[];
+        3: number[];
+    };
+    equipDropRate: number;
+    qualityRatio: {
+        白色: number;
+        绿色: number;
+        蓝色: number;
+        紫色: number;
+        金色: number;
+        红色: number;
+        彩色: number;
+    };
+    skillDropRate: number;
+    skillQualityRatio: {
+        白色: number;
+        绿色: number;
+        蓝色: number;
+        紫色: number;
+        金色: number;
+        红色?: undefined;
+        彩色?: undefined;
+    };
+    herbDropRate?: undefined;
+    herbQualityRatio?: undefined;
+} | {
+    id: number;
+    name: string;
+    type: string;
+    unlockRealm: string;
+    monsterCount: number;
+    monsterIds: number[];
+    waves: {
+        1: number[];
+        2: number[];
+        3: number[];
+    };
+    equipDropRate: number;
+    herbDropRate: number;
+    herbQualityRatio: {
+        白色: number;
+        绿色: number;
+        蓝色: number;
+        紫色: number;
+        金色: number;
+        红色?: undefined;
+        彩色?: undefined;
+    };
+    skillDropRate: number;
+    skillQualityRatio: {
+        白色: number;
+        绿色: number;
+        蓝色: number;
+        紫色: number;
+        金色: number;
+        红色?: undefined;
+        彩色?: undefined;
+    };
+    qualityRatio?: undefined;
+} | {
+    id: number;
+    name: string;
+    type: string;
+    unlockRealm: string;
+    monsterCount: number;
+    monsterIds: number[];
+    waves: {
+        1: number[];
+        2: number[];
+        3: number[];
+    };
+    equipDropRate: number;
+    qualityRatio: {
+        白色: number;
+        绿色: number;
+        蓝色: number;
+        紫色: number;
+        金色: number;
+        红色: number;
+        彩色: number;
     };
     skillDropRate: number;
     skillQualityRatio: {
@@ -545,8 +477,86 @@ export declare const MAP_CONFIG: ({
         紫色: number;
         金色: number;
         红色: number;
+        彩色?: undefined;
+    };
+    herbDropRate?: undefined;
+    herbQualityRatio?: undefined;
+} | {
+    id: number;
+    name: string;
+    type: string;
+    unlockRealm: string;
+    monsterCount: number;
+    monsterIds: number[];
+    waves: {
+        1: number[];
+        2: number[];
+        3: number[];
+    };
+    equipDropRate: number;
+    herbDropRate: number;
+    herbQualityRatio: {
+        白色: number;
+        绿色: number;
+        蓝色: number;
+        紫色: number;
+        金色: number;
+        红色: number;
+        彩色?: undefined;
+    };
+    skillDropRate: number;
+    skillQualityRatio: {
+        白色: number;
+        绿色: number;
+        蓝色: number;
+        紫色: number;
+        金色: number;
+        红色: number;
+        彩色?: undefined;
     };
     qualityRatio?: undefined;
+} | {
+    id: number;
+    name: string;
+    type: string;
+    unlockRealm: string;
+    monsterCount: number;
+    monsterIds: number[];
+    waves: {
+        1: number[];
+        2: number[];
+        3: number[];
+    };
+    equipDropRate: number;
+    qualityRatio: {
+        白色: number;
+        绿色: number;
+        蓝色: number;
+        紫色: number;
+        金色: number;
+        红色: number;
+        彩色: number;
+    };
+    herbDropRate: number;
+    herbQualityRatio: {
+        白色: number;
+        绿色: number;
+        蓝色: number;
+        紫色: number;
+        金色: number;
+        红色: number;
+        彩色: number;
+    };
+    skillDropRate: number;
+    skillQualityRatio: {
+        白色: number;
+        绿色: number;
+        蓝色: number;
+        紫色: number;
+        金色: number;
+        红色: number;
+        彩色: number;
+    };
 })[];
 export declare const MONSTER_CONFIG: {
     id: number;
@@ -562,6 +572,14 @@ export declare const MONSTER_CONFIG: {
     dodge: number;
     expReward: number;
     stoneReward: number;
+    hit: number;
+    block: number;
+    thorns: number;
+    lifeSteal: number;
+    fortune: number;
+    controlImmune: number;
+    penetrate: number;
+    healAmplify: number;
     passives: {
         name: string;
         rarity: string;
@@ -572,7 +590,9 @@ export declare const MONSTER_CONFIG: {
     }[];
 }[];
 export declare const EQUIPMENT_ATTR_VARIANCE: Record<string, number>;
-export declare const EQUIPMENT_SETS: Record<string, {
+export declare const SET_THEMES: readonly ["粗布套装", "青铜套装", "精钢套装", "玄铁套装", "灵玉套装", "天罡套装", "混沌套装"];
+export type SetTheme = typeof SET_THEMES[number];
+export interface EquipmentSetConfig {
     name: string;
     quality: string;
     slots: Record<string, {
@@ -581,6 +601,8 @@ export declare const EQUIPMENT_SETS: Record<string, {
         defense?: number;
         hp?: number;
         dodge?: number;
+        lifeSteal?: number;
+        controlImmune?: number;
     }>;
     setBonus: {
         2: Record<string, number>;
@@ -590,7 +612,13 @@ export declare const EQUIPMENT_SETS: Record<string, {
     };
     affixCount: number;
     affixRange: [number, number];
-}>;
+}
+/**
+ * Strip quality suffix from a composite setName like "粗布套装·白色" → "粗布套装"
+ */
+export declare function stripSetQuality(name: string): string;
+export declare const EQUIPMENT_SETS: Record<string, EquipmentSetConfig>;
+export declare const MAP_SET_THEME: Record<number, string>;
 export declare const EQUIPMENT_PIECE_NAMES: Record<string, Record<string, string>>;
 export declare const ACTIVE_SKILLS: {
     玄雷天诀: {
@@ -680,6 +708,216 @@ export declare const ACTIVE_SKILLS: {
                 multiplier: number;
                 burnDps: number;
                 burnDuration: number;
+                cooldown: number;
+            };
+        };
+    };
+    玄冰天诀: {
+        name: string;
+        type: "active";
+        description: string;
+        damageByRarity: {
+            白色: {
+                multiplier: number;
+                slowPct: number;
+                vulnPct: number;
+                debuffDuration: number;
+                cooldown: number;
+            };
+            绿色: {
+                multiplier: number;
+                slowPct: number;
+                vulnPct: number;
+                debuffDuration: number;
+                cooldown: number;
+            };
+            蓝色: {
+                multiplier: number;
+                slowPct: number;
+                vulnPct: number;
+                debuffDuration: number;
+                cooldown: number;
+            };
+            紫色: {
+                multiplier: number;
+                slowPct: number;
+                vulnPct: number;
+                debuffDuration: number;
+                cooldown: number;
+            };
+            金色: {
+                multiplier: number;
+                slowPct: number;
+                vulnPct: number;
+                debuffDuration: number;
+                cooldown: number;
+            };
+            红色: {
+                multiplier: number;
+                slowPct: number;
+                vulnPct: number;
+                debuffDuration: number;
+                cooldown: number;
+            };
+            彩色: {
+                multiplier: number;
+                slowPct: number;
+                vulnPct: number;
+                debuffDuration: number;
+                cooldown: number;
+            };
+        };
+    };
+    厚土天诀: {
+        name: string;
+        type: "active";
+        description: string;
+        damageByRarity: {
+            白色: {
+                multiplier: number;
+                shieldPct: number;
+                cooldown: number;
+            };
+            绿色: {
+                multiplier: number;
+                shieldPct: number;
+                cooldown: number;
+            };
+            蓝色: {
+                multiplier: number;
+                shieldPct: number;
+                cooldown: number;
+            };
+            紫色: {
+                multiplier: number;
+                shieldPct: number;
+                cooldown: number;
+            };
+            金色: {
+                multiplier: number;
+                shieldPct: number;
+                cooldown: number;
+            };
+            红色: {
+                multiplier: number;
+                shieldPct: number;
+                cooldown: number;
+            };
+            彩色: {
+                multiplier: number;
+                shieldPct: number;
+                cooldown: number;
+            };
+        };
+    };
+    金刚天诀: {
+        name: string;
+        type: "active";
+        description: string;
+        damageByRarity: {
+            白色: {
+                multiplier: number;
+                ignoreDefPct: number;
+                executeThresh: number;
+                executeBonus: number;
+                cooldown: number;
+            };
+            绿色: {
+                multiplier: number;
+                ignoreDefPct: number;
+                executeThresh: number;
+                executeBonus: number;
+                cooldown: number;
+            };
+            蓝色: {
+                multiplier: number;
+                ignoreDefPct: number;
+                executeThresh: number;
+                executeBonus: number;
+                cooldown: number;
+            };
+            紫色: {
+                multiplier: number;
+                ignoreDefPct: number;
+                executeThresh: number;
+                executeBonus: number;
+                cooldown: number;
+            };
+            金色: {
+                multiplier: number;
+                ignoreDefPct: number;
+                executeThresh: number;
+                executeBonus: number;
+                cooldown: number;
+            };
+            红色: {
+                multiplier: number;
+                ignoreDefPct: number;
+                executeThresh: number;
+                executeBonus: number;
+                cooldown: number;
+            };
+            彩色: {
+                multiplier: number;
+                ignoreDefPct: number;
+                executeThresh: number;
+                executeBonus: number;
+                cooldown: number;
+            };
+        };
+    };
+    青木天诀: {
+        name: string;
+        type: "active";
+        description: string;
+        damageByRarity: {
+            白色: {
+                multiplier: number;
+                healPct: number;
+                hotPct: number;
+                hotDuration: number;
+                cooldown: number;
+            };
+            绿色: {
+                multiplier: number;
+                healPct: number;
+                hotPct: number;
+                hotDuration: number;
+                cooldown: number;
+            };
+            蓝色: {
+                multiplier: number;
+                healPct: number;
+                hotPct: number;
+                hotDuration: number;
+                cooldown: number;
+            };
+            紫色: {
+                multiplier: number;
+                healPct: number;
+                hotPct: number;
+                hotDuration: number;
+                cooldown: number;
+            };
+            金色: {
+                multiplier: number;
+                healPct: number;
+                hotPct: number;
+                hotDuration: number;
+                cooldown: number;
+            };
+            红色: {
+                multiplier: number;
+                healPct: number;
+                hotPct: number;
+                hotDuration: number;
+                cooldown: number;
+            };
+            彩色: {
+                multiplier: number;
+                healPct: number;
+                hotPct: number;
+                hotDuration: number;
                 cooldown: number;
             };
         };
@@ -1703,7 +1941,218 @@ export declare const ALL_SKILLS: {
             };
         };
     };
+    玄冰天诀: {
+        name: string;
+        type: "active";
+        description: string;
+        damageByRarity: {
+            白色: {
+                multiplier: number;
+                slowPct: number;
+                vulnPct: number;
+                debuffDuration: number;
+                cooldown: number;
+            };
+            绿色: {
+                multiplier: number;
+                slowPct: number;
+                vulnPct: number;
+                debuffDuration: number;
+                cooldown: number;
+            };
+            蓝色: {
+                multiplier: number;
+                slowPct: number;
+                vulnPct: number;
+                debuffDuration: number;
+                cooldown: number;
+            };
+            紫色: {
+                multiplier: number;
+                slowPct: number;
+                vulnPct: number;
+                debuffDuration: number;
+                cooldown: number;
+            };
+            金色: {
+                multiplier: number;
+                slowPct: number;
+                vulnPct: number;
+                debuffDuration: number;
+                cooldown: number;
+            };
+            红色: {
+                multiplier: number;
+                slowPct: number;
+                vulnPct: number;
+                debuffDuration: number;
+                cooldown: number;
+            };
+            彩色: {
+                multiplier: number;
+                slowPct: number;
+                vulnPct: number;
+                debuffDuration: number;
+                cooldown: number;
+            };
+        };
+    };
+    厚土天诀: {
+        name: string;
+        type: "active";
+        description: string;
+        damageByRarity: {
+            白色: {
+                multiplier: number;
+                shieldPct: number;
+                cooldown: number;
+            };
+            绿色: {
+                multiplier: number;
+                shieldPct: number;
+                cooldown: number;
+            };
+            蓝色: {
+                multiplier: number;
+                shieldPct: number;
+                cooldown: number;
+            };
+            紫色: {
+                multiplier: number;
+                shieldPct: number;
+                cooldown: number;
+            };
+            金色: {
+                multiplier: number;
+                shieldPct: number;
+                cooldown: number;
+            };
+            红色: {
+                multiplier: number;
+                shieldPct: number;
+                cooldown: number;
+            };
+            彩色: {
+                multiplier: number;
+                shieldPct: number;
+                cooldown: number;
+            };
+        };
+    };
+    金刚天诀: {
+        name: string;
+        type: "active";
+        description: string;
+        damageByRarity: {
+            白色: {
+                multiplier: number;
+                ignoreDefPct: number;
+                executeThresh: number;
+                executeBonus: number;
+                cooldown: number;
+            };
+            绿色: {
+                multiplier: number;
+                ignoreDefPct: number;
+                executeThresh: number;
+                executeBonus: number;
+                cooldown: number;
+            };
+            蓝色: {
+                multiplier: number;
+                ignoreDefPct: number;
+                executeThresh: number;
+                executeBonus: number;
+                cooldown: number;
+            };
+            紫色: {
+                multiplier: number;
+                ignoreDefPct: number;
+                executeThresh: number;
+                executeBonus: number;
+                cooldown: number;
+            };
+            金色: {
+                multiplier: number;
+                ignoreDefPct: number;
+                executeThresh: number;
+                executeBonus: number;
+                cooldown: number;
+            };
+            红色: {
+                multiplier: number;
+                ignoreDefPct: number;
+                executeThresh: number;
+                executeBonus: number;
+                cooldown: number;
+            };
+            彩色: {
+                multiplier: number;
+                ignoreDefPct: number;
+                executeThresh: number;
+                executeBonus: number;
+                cooldown: number;
+            };
+        };
+    };
+    青木天诀: {
+        name: string;
+        type: "active";
+        description: string;
+        damageByRarity: {
+            白色: {
+                multiplier: number;
+                healPct: number;
+                hotPct: number;
+                hotDuration: number;
+                cooldown: number;
+            };
+            绿色: {
+                multiplier: number;
+                healPct: number;
+                hotPct: number;
+                hotDuration: number;
+                cooldown: number;
+            };
+            蓝色: {
+                multiplier: number;
+                healPct: number;
+                hotPct: number;
+                hotDuration: number;
+                cooldown: number;
+            };
+            紫色: {
+                multiplier: number;
+                healPct: number;
+                hotPct: number;
+                hotDuration: number;
+                cooldown: number;
+            };
+            金色: {
+                multiplier: number;
+                healPct: number;
+                hotPct: number;
+                hotDuration: number;
+                cooldown: number;
+            };
+            红色: {
+                multiplier: number;
+                healPct: number;
+                hotPct: number;
+                hotDuration: number;
+                cooldown: number;
+            };
+            彩色: {
+                multiplier: number;
+                healPct: number;
+                hotPct: number;
+                hotDuration: number;
+                cooldown: number;
+            };
+        };
+    };
 };
+export declare const SKILL_ID_MAP: Record<string, number>;
 export interface TowerMonsterConfig {
     name: string;
     hp: number;
@@ -1714,6 +2163,11 @@ export interface TowerMonsterConfig {
     critRate: number;
     critDmg: number;
     dodge: number;
+    hit?: number;
+    block?: number;
+    thorns?: number;
+    lifeSteal?: number;
+    penetrate?: number;
     expReward: number;
     stoneReward: number;
     passives: {
@@ -1735,10 +2189,27 @@ export declare const TOWER_BASE_MONSTER: {
     critRate: number;
     critDmg: number;
     dodge: number;
+    hit: number;
+    block: number;
+    thorns: number;
+    lifeSteal: number;
+    fortune: number;
+    controlImmune: number;
+    penetrate: number;
+    healAmplify: number;
     expReward: number;
     stoneReward: number;
 };
 export declare const TOWER_MONSTER_PASSIVE_POOL: string[];
+export declare const SKILL_TREE_BRANCHES: readonly ["combat", "farm", "alchemy", "cultivation"];
+export type SkillTreeBranch = typeof SKILL_TREE_BRANCHES[number];
+export declare const SKILL_TREE_MAX_LEVEL = 12;
+export declare const SKILL_TREE_LABELS: Record<SkillTreeBranch, {
+    name: string;
+    description: string;
+}>;
+export declare const SKILL_TREE_EFFECTS: Record<SkillTreeBranch, Record<string, number>[]>;
+export declare const SKILL_TREE_RESET_PILL = "\u5FD8\u5C18\u4E39";
 export declare const PILL_CONFIG: Record<string, {
     name: string;
     type: '持续' | '即时' | '特殊';
@@ -1746,4 +2217,67 @@ export declare const PILL_CONFIG: Record<string, {
     effect: Record<string, number>;
     duration?: number;
 }>;
+export interface FarmHerbConfig {
+    id: string;
+    name: string;
+    rarity: number;
+    growthTime: number;
+    expReward: number;
+}
+export declare const FARM_HERBS: FarmHerbConfig[];
+export declare const FARM_LEVEL_UNLOCKS: {
+    level: number;
+    rarity: number;
+}[];
+export interface PillRecipe {
+    pillName: string;
+    herbName: string;
+    quantity: number;
+    unlockLevel: number;
+}
+export declare const PILL_RECIPES: PillRecipe[];
+export declare const PILL_QUALITIES: Record<string, number>;
+export declare const ALCHEMY_QUALITY_CUMULATIVE: Record<number, number[]>;
+export declare const ALCHEMY_QUALITY_NAMES: string[];
+export declare const ALCHEMY_REFINE_TIMES: number[];
+export declare const ALCHEMY_LEVEL_UNLOCKS: {
+    level: number;
+    rarity: number;
+}[];
+export declare const ALCHEMY_EXP_BASE = 180;
+export declare const ALCHEMY_EXP_INCREMENT = 180;
+export declare const ALCHEMY_INITIAL_FURNACES = 1;
+export declare const ALCHEMY_MAX_FURNACES = 12;
+export declare const ALCHEMY_FURNACE_BASE_COST = 1000;
+export declare const ALCHEMY_FURNACE_COST_INCREMENT = 500;
+export declare const ALCHEMY_FURNACE_MAX_COST = 6000;
+export declare const ALCHEMY_EXP_REWARDS: number[];
+export declare const FARM_EXP_BASE = 180;
+export declare const FARM_EXP_INCREMENT = 180;
+export declare const FARM_INITIAL_PLOTS = 1;
+export declare const FARM_MAX_PLOTS = 12;
+export declare const FARM_EXPAND_BASE_COST = 500;
+export declare const FARM_EXPAND_COST_INCREMENT = 300;
+export declare const FARM_EXPAND_MAX_COST = 3500;
+export declare const FARM_EXPAND_CARBON_BASE_COST = 10;
+export declare const FARM_EXPAND_CARBON_COST_INCREMENT = 5;
+export declare const FARM_EXPAND_CARBON_MAX_COST = 60;
+export declare const ALCHEMY_FURNACE_CARBON_BASE_COST = 15;
+export declare const ALCHEMY_FURNACE_CARBON_COST_INCREMENT = 8;
+export declare const ALCHEMY_FURNACE_CARBON_MAX_COST = 95;
+export interface EnchantMaterial {
+    bossId: number;
+    bossName: string;
+    mapId: number;
+    mapName: string;
+    materialName: string;
+    description: string;
+    effectType: string;
+    effectValue: number;
+    effectLabel: string;
+}
+export declare const ENCHANT_MATERIALS: EnchantMaterial[];
+export declare const ENCHANT_MATERIAL_MAP: Record<string, EnchantMaterial>;
+/** 判断怪物是否为BOSS（地图波次3的最后一个怪物） */
+export declare function isBossMonster(monsterId: number): boolean;
 //# sourceMappingURL=game.d.ts.map

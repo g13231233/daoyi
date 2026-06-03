@@ -3,13 +3,14 @@ import mongoose from 'mongoose';
 import { Character, Equipment, Skill } from '../models';
 import { characterService, attributeService } from '../services';
 import { generateSkillDescription } from './SkillController';
-import { ALL_SKILLS, EQUIPMENT_PIECE_NAMES } from '../types/game';
+import { ALL_SKILLS, EQUIPMENT_PIECE_NAMES, stripSetQuality } from '../types/game';
 import { config } from '../config';
 import { TITLE_CONFIG_MAP } from '../data/titles';
 
 function computeItemName(setName: string, slotName: string): string {
-  const names = EQUIPMENT_PIECE_NAMES[setName];
-  if (!names) return `${setName.replace('套装', '')}${slotName}`;
+  const baseName = stripSetQuality(setName);
+  const names = EQUIPMENT_PIECE_NAMES[baseName];
+  if (!names) return `${baseName.replace('套装', '')}${slotName}`;
   if (names[slotName]) return names[slotName];
   const SLOT_DISPLAY_TO_INTERNAL: Record<string, string> = {
     '武器': '武器', '头冠': '头部', '胸甲': '胸部',
@@ -17,7 +18,7 @@ function computeItemName(setName: string, slotName: string): string {
   };
   const internalKey = SLOT_DISPLAY_TO_INTERNAL[slotName];
   if (internalKey && names[internalKey]) return names[internalKey];
-  return `${setName.replace('套装', '')}${slotName}`;
+  return `${baseName.replace('套装', '')}${slotName}`;
 }
 
 export class CharacterController {
@@ -53,7 +54,7 @@ export class CharacterController {
   async publicInfo(req: Request, res: Response, next: NextFunction) {
     try {
       const { characterId } = req.params;
-      const character = await Character.findById(characterId).select('name realm realmLevel gender avatar activeTitle equippedSkills pillBuffs');
+      const character = await Character.findById(characterId).select('name realm realmLevel gender avatar activeTitle nameEffect equippedSkills pillBuffs');
       if (!character) {
         return res.status(404).json({ code: 2004, message: '角色不存在', data: null });
       }
@@ -97,7 +98,9 @@ export class CharacterController {
               : `${config.cdnBaseUrl}${character.avatar}`
             : null,
           activeTitle: character.activeTitle || null,
+          nameEffect: character.nameEffect || '',
           activeTitleName: character.activeTitle ? (TITLE_CONFIG_MAP[character.activeTitle]?.name || character.activeTitle) : null,
+          activeTitleColor: character.activeTitle ? (TITLE_CONFIG_MAP[character.activeTitle]?.color || null) : null,
           attributes: {
             maxHp: attrs.maxHp,
             attack: attrs.attack,

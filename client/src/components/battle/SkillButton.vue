@@ -30,7 +30,7 @@ const RARITY_BORDER: Record<string, string> = {
 }
 
 const borderStyle = computed(() => {
-  return props.rarity ? { borderColor: RARITY_BORDER[props.rarity] || 'rgba(255,255,255,0.06)' } : {}
+  return props.rarity ? { borderColor: RARITY_BORDER[props.rarity] || 'rgba(var(--color-overlay-rgb), 0.06)' } : {}
 })
 
 function handleClick() {
@@ -58,8 +58,8 @@ function handleClick() {
   padding: 6px 14px;
   height: 36px;
   border-radius: 6px;
-  border: 1px solid rgba(255,255,255,0.06);
-  background: rgba(255,255,255,0.02);
+  border: var(--border-section-strong);
+  background: var(--bg-section);
   cursor: pointer;
   transition: all 0.2s ease;
   font-family: inherit;

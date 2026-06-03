@@ -24,7 +24,20 @@ function generateSkillDescription(skillName, rarity, config) {
         if (!d)
             return config.description || '';
         if (skillName === '焚焱天诀') {
-            return `对全体目标造成 ${pct(d.multiplier)} 技能伤害并点燃，每秒造成目标最大气血 ${pct(d.burnDps)} 的燃烧伤害持续 ${d.burnDuration} 秒（附带禁疗），冷却 ${d.cooldown} 秒`;
+            const healBlockText = rarity === '彩色' ? '（附带禁疗）' : '';
+            return `对全体目标造成 ${pct(d.multiplier)} 技能伤害并点燃，每秒造成目标最大气血 ${pct(d.burnDps)} 的燃烧伤害持续 ${d.burnDuration} 秒${healBlockText}，冷却 ${d.cooldown} 秒`;
+        }
+        if (skillName === '玄冰天诀') {
+            return `对目标造成 ${pct(d.multiplier)} 技能伤害，附加寒蚀效果降低攻速 ${pct(d.slowPct)} 并使其受到伤害增加 ${pct(d.vulnPct)}，持续 ${d.debuffDuration} 秒，冷却 ${d.cooldown} 秒`;
+        }
+        if (skillName === '厚土天诀') {
+            return `对目标造成 ${pct(d.multiplier)} 技能伤害，并获得最大气血 ${pct(d.shieldPct)} 的护盾，冷却 ${d.cooldown} 秒`;
+        }
+        if (skillName === '金刚天诀') {
+            return `对目标造成 ${pct(d.multiplier)} 技能伤害（无视 ${pct(d.ignoreDefPct)} 防御），对气血低于 ${pct(d.executeThresh)} 的目标额外造成 ${pct(d.executeBonus)} 斩杀伤害，冷却 ${d.cooldown} 秒`;
+        }
+        if (skillName === '青木天诀') {
+            return `对目标造成 ${pct(d.multiplier)} 技能伤害，立即恢复最大气血 ${pct(d.healPct)}，并附加每秒恢复 ${pct(d.hotPct)} 的持续恢复效果持续 ${d.hotDuration} 秒，冷却 ${d.cooldown} 秒`;
         }
         // Default active (玄雷天诀)
         return `雷劫攻击，对目标造成 ${pct(d.multiplier)} 技能伤害 × ${d.hits} 次，冷却 ${d.cooldown} 秒`;
@@ -131,17 +144,39 @@ class SkillController {
             const realmIndex = realmOrder.indexOf(character.realm);
             const maxSlots = Math.min(realmIndex + 1, 5);
             if (character.equippedSkills.length >= maxSlots) {
-                throw new middleware_1.AppError(4002, '功法槽已满');
+                const maxedOut = maxSlots >= 5;
+                const msg = maxedOut
+                    ? `功法栏已满（已达上限${maxSlots}个）`
+                    : `功法栏已满（当前上限${maxSlots}个），突破至「${realmOrder[realmIndex + 1]}」可解锁更多`;
+                throw new middleware_1.AppError(4002, msg);
+            }
+            // Load already equipped skill docs for validation
+            const equippedDocs = character.equippedSkills.length > 0
+                ? await models_1.Skill.find({ _id: { $in: character.equippedSkills }, characterId })
+                : [];
+            // Type-based limit check (active ≤ 1, passive ≤ 4)
+            const skillConfig = game_1.ALL_SKILLS[skill.skillName];
+            if (skillConfig?.type === 'active') {
+                const hasActive = equippedDocs.some(s => {
+                    const config = game_1.ALL_SKILLS[s.skillName];
+                    return config?.type === 'active';
+                });
+                if (hasActive) {
+                    throw new middleware_1.AppError(4002, '主动功法只能装备一个');
+                }
+            }
+            else if (skillConfig?.type === 'passive') {
+                const passiveCount = equippedDocs.filter(s => {
+                    const config = game_1.ALL_SKILLS[s.skillName];
+                    return config?.type === 'passive';
+                }).length;
+                if (passiveCount >= 4) {
+                    throw new middleware_1.AppError(4002, '被动功法槽已满（最多4个）');
+                }
             }
             // Check for duplicate skill name (regardless of rarity)
-            if (character.equippedSkills.length > 0) {
-                const equippedDocs = await models_1.Skill.find({
-                    _id: { $in: character.equippedSkills },
-                    characterId,
-                });
-                if (equippedDocs.some(s => s.skillName === skill.skillName)) {
-                    throw new middleware_1.AppError(4003, `同名功法「${skill.skillName}」已装备`);
-                }
+            if (equippedDocs.some(s => s.skillName === skill.skillName)) {
+                throw new middleware_1.AppError(4003, `同名功法「${skill.skillName}」已装备`);
             }
             character.equippedSkills.push(skill._id);
             await character.save();
@@ -197,66 +232,6 @@ class SkillController {
             next(error);
         }
     }
-    async decompose(req, res, next) {
-        try {
-            const character = await (0, utils_1.requireCharacter)(req.user.userId);
-            const characterId = character._id;
-            const { skillIds } = req.body;
-            const skills = await models_1.Skill.find({
-                _id: { $in: skillIds.map((id) => new mongoose_1.default.Types.ObjectId(id)) },
-                characterId,
-            });
-            if (skills.length === 0) {
-                return res.json({ code: 4001, message: '功法不存在', data: null });
-            }
-            // Check if any skill is currently equipped
-            const equippedIds = new Set((character.equippedSkills || []).map((id) => id.toString()));
-            const equippedSkills = skills.filter(s => equippedIds.has(s._id.toString()));
-            if (equippedSkills.length > 0) {
-                return res.json({ code: 4002, message: `已装备的功法「${equippedSkills[0].skillName}」不可分解`, data: null });
-            }
-            // Success rates per rarity
-            const successRates = {
-                '白色': 0.10, '绿色': 0.20, '蓝色': 0.35, '紫色': 0.50,
-                '金色': 0.65, '红色': 0.80, '彩色': 1.00,
-            };
-            let successCount = 0;
-            let failCount = 0;
-            for (const skill of skills) {
-                const rate = successRates[skill.rarity] || 0;
-                if (Math.random() < rate) {
-                    successCount++;
-                }
-                else {
-                    failCount++;
-                }
-            }
-            // Delete ALL skills being decomposed — success or fail (like equipment decomposition)
-            const allIds = skills.map(s => s._id);
-            await models_1.Skill.deleteMany({ _id: { $in: allIds }, characterId });
-            // Only award scrolls for successful ones
-            if (successCount > 0) {
-                const currentScrolls = character.pillInventory?.get('功法残卷') || 0;
-                character.pillInventory.set('功法残卷', currentScrolls + successCount);
-                await character.save();
-            }
-            const message = failCount > 0
-                ? `分解成功 ${successCount} 本，失败 ${failCount} 本`
-                : `分解成功 ${successCount} 本`;
-            res.json({
-                code: 0,
-                message,
-                data: {
-                    decomposed: successCount,
-                    failed: failCount,
-                    obtainedScrolls: successCount,
-                },
-            });
-        }
-        catch (error) {
-            next(error);
-        }
-    }
     async getSchemes(req, res, next) {
         try {
             const characterId = (await (0, utils_1.requireCharacter)(req.user.userId))._id;
@@ -270,7 +245,7 @@ class SkillController {
     async saveScheme(req, res, next) {
         try {
             const characterId = (await (0, utils_1.requireCharacter)(req.user.userId))._id;
-            const { schemeIndex, name, skillIds } = req.body;
+            const { schemeIndex, name, skillIds = [] } = req.body;
             // Validate no duplicate skill names in scheme
             if (skillIds.length > 0) {
                 const schemeSkills = await models_1.Skill.find({
@@ -280,6 +255,21 @@ class SkillController {
                 const names = schemeSkills.map(s => s.skillName);
                 if (new Set(names).size !== names.length) {
                     throw new middleware_1.AppError(4003, '方案中包含同名功法');
+                }
+                // Type-based limit check (active ≤ 1, passive ≤ 4)
+                const activeCount = schemeSkills.filter(s => {
+                    const config = game_1.ALL_SKILLS[s.skillName];
+                    return config?.type === 'active';
+                }).length;
+                if (activeCount > 1) {
+                    throw new middleware_1.AppError(4003, '主动功法最多只能装备一个');
+                }
+                const passiveCount = schemeSkills.filter(s => {
+                    const config = game_1.ALL_SKILLS[s.skillName];
+                    return config?.type === 'passive';
+                }).length;
+                if (passiveCount > 4) {
+                    throw new middleware_1.AppError(4003, '被动功法最多只能装备四个');
                 }
                 // 检查要保存的功法是否已装备在其他方案中（同名同色按 quantity 校验，不同色视为不同功法）
                 const otherSchemes = await models_1.SkillScheme.find({
@@ -332,6 +322,21 @@ class SkillController {
                 if (new Set(names).size !== names.length) {
                     throw new middleware_1.AppError(4003, '方案中包含同名功法，无法切换');
                 }
+                // Type-based limit check
+                const activeCount = schemeSkills.filter(s => {
+                    const config = game_1.ALL_SKILLS[s.skillName];
+                    return config?.type === 'active';
+                }).length;
+                if (activeCount > 1) {
+                    throw new middleware_1.AppError(4003, '主动功法最多只能装备一个，无法切换');
+                }
+                const passiveCount = schemeSkills.filter(s => {
+                    const config = game_1.ALL_SKILLS[s.skillName];
+                    return config?.type === 'passive';
+                }).length;
+                if (passiveCount > 4) {
+                    throw new middleware_1.AppError(4003, '被动功法最多只能装备四个，无法切换');
+                }
                 character.equippedSkills = scheme.skillIds;
             }
             else {
@@ -343,6 +348,23 @@ class SkillController {
             // Recalc passive skill bonuses after scheme switch
             await services_1.attributeService.recalcSkillBonuses(characterId);
             res.json({ code: 0, message: '切换成功', data: { switched: true } });
+        }
+        catch (error) {
+            next(error);
+        }
+    }
+    async toggleLock(req, res, next) {
+        try {
+            const characterId = (await (0, utils_1.requireCharacter)(req.user.userId))._id;
+            const { skillId } = req.body;
+            if (!skillId)
+                throw new middleware_1.AppError(1005, '缺少参数');
+            const skill = await models_1.Skill.findOne({ _id: skillId, characterId });
+            if (!skill)
+                throw new middleware_1.AppError(4001, '功法不存在');
+            skill.locked = !skill.locked;
+            await skill.save();
+            res.json({ code: 0, message: skill.locked ? '已锁定' : '已解锁', data: { locked: skill.locked } });
         }
         catch (error) {
             next(error);

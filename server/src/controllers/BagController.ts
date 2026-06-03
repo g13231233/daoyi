@@ -1,13 +1,35 @@
 import { Request, Response, NextFunction } from 'express';
-import mongoose from 'mongoose';
 import { bagService } from '../services';
-import { Character } from '../models';
+import { AppError } from '../middleware';
 import { requireCharacter } from '../utils';
 
 export class BagController {
   async getBag(req: Request, res: Response, next: NextFunction) {
     try {
       const character = await requireCharacter(req.user!.userId);
+
+      // 迁移旧数据：pillInventory 中的仙界令牌 → heavenTokens 专用字段
+      let dirty = false;
+      for (const key of ['仙界令牌', '天界令牌']) {
+        const oldQty = (character.pillInventory?.get(key) || 0) + (character.materialInventory?.get(key) || 0);
+        if (oldQty > 0) {
+          character.heavenTokens = (character.heavenTokens || 0) + oldQty;
+          character.pillInventory?.delete(key);
+          character.materialInventory?.delete(key);
+          dirty = true;
+        }
+      }
+      // 清理已废弃的旧物品
+      if (character.pillInventory?.has('万神帖')) {
+        character.pillInventory.delete('万神帖');
+        dirty = true;
+      }
+      if (dirty) {
+        character.markModified('pillInventory');
+        character.markModified('materialInventory');
+        await character.save();
+      }
+
       const characterId = character._id;
       const result = await bagService.getBag(characterId, character);
 
@@ -23,6 +45,7 @@ export class BagController {
         code: 0, message: '成功', data: {
           ...result,
           pillInventory,
+          heavenTokens: character.heavenTokens || 0,
         },
       });
     } catch (error) {
@@ -44,13 +67,17 @@ export class BagController {
     try {
       const character = await requireCharacter(req.user!.userId);
       const characterId = character._id;
-      const { itemType, itemId, quantity } = req.body;
+      let { itemType, itemId, quantity } = req.body;
+      quantity = typeof quantity === 'number' && quantity > 0 ? Math.floor(quantity) : 1;
+      if (typeof itemType !== 'string' || !itemType || typeof itemId !== 'string' || !itemId) {
+        throw new AppError(1005, '参数错误');
+      }
 
       const result = await bagService.useItem(characterId, itemType, itemId, quantity);
 
       res.json({ code: 0, message: '使用成功', data: result });
-    } catch (error: any) {
-      res.json({ code: error.code || 9999, message: error.message || '使用失败', data: null });
+    } catch (error) {
+      next(error);
     }
   }
 
@@ -64,20 +91,6 @@ export class BagController {
     }
   }
 
-  async decomposePill(req: Request, res: Response, next: NextFunction) {
-    try {
-      const characterId = (await requireCharacter(req.user!.userId))._id;
-      const { pillName } = req.body;
-      const result = await bagService.decomposePill(characterId, pillName);
-      res.json({
-        code: 0,
-        message: result.success ? `分解成功，获得 ${result.obtainedTokens} 枚天机密令` : '分解失败',
-        data: result,
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
 }
 
 export const bagController = new BagController();

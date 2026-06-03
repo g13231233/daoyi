@@ -2,7 +2,10 @@ import mongoose from 'mongoose';
 import { Character, Mail, Skill, Equipment } from '../models';
 import { AppError } from '../middleware';
 import { notificationService } from './NotificationService';
-import { ALL_SKILLS } from '../types/game';
+import { bagService } from './BagService';
+import { ALL_SKILLS, FARM_HERBS, ENCHANT_MATERIAL_MAP } from '../types/game';
+
+const HERB_NAMES = new Set(FARM_HERBS.map(h => h.name));
 
 export class MailService {
   /**
@@ -19,23 +22,17 @@ export class MailService {
         isRead: false,
         expiredAt: { $gt: new Date() },
       }),
-      Character.findById(characterId).select('bagCapacity pillInventory'),
+      Character.findById(characterId).select('bagCapacity pillInventory materialInventory'),
     ]);
 
-    // Compute bag usage
-    const bagCapacity = character?.bagCapacity || 100;
-    const [existingEquipCount, existingSkillCount] = await Promise.all([
-      Equipment.countDocuments({ characterId }),
-      Skill.countDocuments({ characterId }),
-    ]);
-    const pillSlots = character?.pillInventory?.size || 0;
-    const usedSlots = existingEquipCount + existingSkillCount + pillSlots;
+    // Use BagService as single source of truth for bag capacity
+    const { usedCount, capacity } = await bagService.getBagUsage(characterId);
 
     return {
       mails,
       unreadCount,
-      bagCapacity,
-      bagUsed: usedSlots,
+      bagCapacity: capacity,
+      bagUsed: usedCount,
     };
   }
 
@@ -74,13 +71,11 @@ export class MailService {
     if (mail.isClaimed) throw new AppError(5002, '邮件已领取');
 
     const character = await Character.findById(characterId);
+    if (!character) throw new AppError(2004, '角色不存在');
 
     // Check bag capacity
-    const bagCapacity = character.bagCapacity || 100;
-    const existingEquipCount = await Equipment.countDocuments({ characterId });
     const existingPillKeys = new Set(character.pillInventory?.keys() || []);
-    const existingSkillCount = await Skill.countDocuments({ characterId });
-    const usedSlots = existingEquipCount + existingPillKeys.size + existingSkillCount;
+    const { usedCount: usedSlots, capacity: bagCapacity } = await bagService.getBagUsage(characterId);
 
     // Check if mail has any attachment that needs bag space (灵石 is direct to wallet)
     const hasNonSpiritStone = mail.attachments.some(
@@ -123,6 +118,10 @@ export class MailService {
           character.spiritStones += attachment.quantity;
         } else if (attachment.name === '灵铁') {
           character.carbon = Math.min((character.carbon || 0) + (attachment.quantity || 1), 9999);
+        } else if (HERB_NAMES.has(attachment.name) || ENCHANT_MATERIAL_MAP[attachment.name]) {
+          const current = character.materialInventory?.get(attachment.name) || 0;
+          character.materialInventory!.set(attachment.name, Math.min(current + (attachment.quantity || 1), 9999));
+          character.markModified('materialInventory');
         } else {
           const current = character.pillInventory?.get(attachment.name) || 0;
           character.pillInventory!.set(attachment.name, Math.min(current + (attachment.quantity || 1), 9999));
@@ -195,13 +194,11 @@ export class MailService {
 
     const skillNames = Object.keys(ALL_SKILLS);
     const character = await Character.findById(characterId);
+    if (!character) throw new AppError(2004, '角色不存在');
 
     // Check bag capacity
-    const bagCapacity = character.bagCapacity || 100;
-    const existingEquipCount = await Equipment.countDocuments({ characterId });
     const existingPillKeys = new Set(character.pillInventory?.keys() || []);
-    const existingSkillCount = await Skill.countDocuments({ characterId });
-    const usedSlots = existingEquipCount + existingPillKeys.size + existingSkillCount;
+    const { usedCount: usedSlots, capacity: bagCapacity } = await bagService.getBagUsage(characterId);
 
     // Check if any mail has non-灵石 attachments
     const hasNonSpiritStone = mails.some(mail =>
@@ -247,6 +244,9 @@ export class MailService {
             totalStones += attachment.quantity;
           } else if (attachment.name === '灵铁') {
             character.carbon = Math.min((character.carbon || 0) + (attachment.quantity || 1), 9999);
+          } else if (HERB_NAMES.has(attachment.name) || ENCHANT_MATERIAL_MAP[attachment.name]) {
+            const current = character.materialInventory?.get(attachment.name) || 0;
+            character.materialInventory!.set(attachment.name, Math.min(current + (attachment.quantity || 1), 9999));
           } else {
             const current = character.pillInventory?.get(attachment.name) || 0;
             character.pillInventory!.set(attachment.name, Math.min(current + (attachment.quantity || 1), 9999));
@@ -266,26 +266,14 @@ export class MailService {
           if (matchedName) {
             const skillId = skillNames.indexOf(matchedName) + 1;
             skillUpdates.push(
-              (async () => {
-                let skill = await Skill.findOne({
-                  characterId,
-                  skillId,
-                  rarity: attachment.quality,
-                });
-                if (skill) {
-                  skill.quantity += attachment.quantity || 1;
-                  await skill.save();
-                } else {
-                  skill = new Skill({
-                    characterId,
-                    skillId,
-                    skillName: matchedName,
-                    rarity: attachment.quality,
-                    quantity: attachment.quantity || 1,
-                  });
-                  await skill.save();
-                }
-              })()
+              Skill.findOneAndUpdate(
+                { characterId, skillId, rarity: attachment.quality },
+                {
+                  $inc: { quantity: attachment.quantity || 1 },
+                  $setOnInsert: { skillName: matchedName },
+                },
+                { upsert: true, new: true }
+              ).then(() => {}).catch(err => console.error('[MailService] skill upsert error:', err))
             );
           }
         } else if (attachment.type === 'pill') {
@@ -326,7 +314,10 @@ export class MailService {
     const result = await Mail.deleteMany({
       characterId,
       isRead: true,
-      isClaimed: true,
+      $or: [
+        { isClaimed: true },
+        { $or: [{ attachments: { $exists: false } }, { attachments: { $size: 0 } }] },
+      ],
     });
     await notificationService.pushMailNotification(characterId);
     return { deletedCount: result.deletedCount };
@@ -344,6 +335,18 @@ export class MailService {
     if (!mail) throw new AppError(5001, '邮件不存在');
     await notificationService.pushMailNotification(characterId);
     return { success: true };
+  }
+
+  /**
+   * Mark all unread mails as read
+   */
+  async markAllMailRead(characterId: mongoose.Types.ObjectId) {
+    const result = await Mail.updateMany(
+      { characterId, isRead: false },
+      { isRead: true },
+    );
+    await notificationService.pushMailNotification(characterId);
+    return { modifiedCount: result.modifiedCount };
   }
 }
 

@@ -69,12 +69,12 @@ function getRewardIcon(reward: any): string {
     <div
       v-if="visible"
       class="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style="background: rgba(5,5,8,0.85)"
+      style="background: var(--bg-modal-overlay)"
       @click.self="handleClose"
     >
       <div
         class="w-full max-w-md animate-fade-in overflow-hidden rounded-lg border border-white/[0.06]"
-        style="background: linear-gradient(160deg, rgba(17,17,24,0.98) 0%, rgba(10,10,15,0.99) 100%); box-shadow: 0 0 40px rgba(110,231,183,0.06), 0 0 80px rgba(10,10,15,0.8);"
+        style="background: var(--bg-modal-content); box-shadow: 0 0 40px rgba(110,231,183,0.06), 0 0 80px rgba(10,10,15,0.8);"
         @click.stop
       >
         <!-- Header -->

@@ -4,14 +4,32 @@ import { useCharacterStore } from '../stores/character'
 import { useUiStore } from '../stores/ui'
 import {
   getBag, getSkills, getMyMarketListings, getMarketListings,
-  listMarketItem, cancelMarketListing, buyMarketItem
+  listMarketItem, cancelMarketListing, buyMarketItem, getEquipment,
+  getMarketInfo, expandMarketSlot
 } from '../services/gameApi'
-import { QUALITY_HEX, qualityTextStyle, affixTextStyle, SLOT_PIECE_NAMES, QUALITIES, PILL_QUALITIES, ITEM_QUALITIES, MATERIAL_QUALITIES } from '../utils/constants'
+import { QUALITY_HEX, qualityTextStyle, affixTextStyle, getEquipImage, SLOT_PIECE_NAMES, QUALITIES, PILL_QUALITIES, ITEM_QUALITIES, MATERIAL_QUALITIES, computeEquipPower, getTierFromSet, tierBadgeStyle } from '../utils/constants'
 import { formatNumber } from '../utils/format'
 
 const characterStore = useCharacterStore()
 const char = computed(() => characterStore.character)
 const ui = useUiStore()
+
+const allEquipment = ref<any[]>([])
+const equippedMap = computed(() => {
+  const map: Record<number, any> = {}
+  for (const eq of allEquipment.value) {
+    if (eq.isEquipped) map[eq.equipSlot] = eq
+  }
+  return map
+})
+
+function getMarketEquipDiff(listing: any): number | null {
+  const itemData = listing.itemData
+  if (!itemData || itemData.equipSlot === undefined) return null
+  const equipped = equippedMap.value[itemData.equipSlot]
+  if (!equipped) return null
+  return computeEquipPower(itemData) - computeEquipPower(equipped)
+}
 
 type TabName = 'browse' | 'list-item' | 'mine'
 const activeTab = ref<TabName>('browse')
@@ -33,18 +51,23 @@ const browseLoading = ref(false)
 const filterType = ref('all')
 const filterQuality = ref('')
 const searchQuery = ref('')
+const sortBy = ref('newest')
 
 const QUALITY_OPTIONS = [
   { value: '', label: '全部品质' },
   ...QUALITIES.map(q => ({ value: q, label: q })),
 ]
 
-onMounted(() => loadBrowse())
+onMounted(() => {
+  loadBrowse()
+  loadMarketInfo()
+  getEquipment().then(r => { allEquipment.value = r.data || [] }).catch(() => {})
+})
 
 async function loadBrowse() {
   browseLoading.value = true
   try {
-    const params: any = { page: currentPage.value, pageSize: 20 }
+    const params: any = { page: currentPage.value, pageSize: 20, sortBy: sortBy.value }
     if (filterType.value !== 'all') params.itemType = filterType.value
     if (filterQuality.value) params.quality = filterQuality.value
     if (searchQuery.value.trim()) params.search = searchQuery.value.trim()
@@ -54,7 +77,7 @@ async function loadBrowse() {
     totalListings.value = res.data.total || 0
     totalPages.value = res.data.totalPages || 1
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '加载坊市失败', 'error')
+    ui.showToast(e?.message || '加载坊市失败', 'error')
   } finally {
     browseLoading.value = false
   }
@@ -118,7 +141,7 @@ async function confirmBuy() {
     characterStore.fetchCharacter()
     loadBrowse()
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '购买失败', 'error')
+    ui.showToast(e?.message || '购买失败', 'error')
   }
 }
 
@@ -132,7 +155,7 @@ function handleBuyClick(listing: any) {
         loadBrowse()
       })
       .catch((e: any) => {
-        ui.showToast(e?.response?.data?.message || '购买失败', 'error')
+        ui.showToast(e?.message || '购买失败', 'error')
       })
   } else {
     openBuyModal(listing)
@@ -196,7 +219,7 @@ async function loadBackpack() {
 
     // Pills
     const pillInv = char.value?.pillInventory || {}
-    const PILL_NAMES = ['突破丹', '疏经丹', '活血丹', '攻法丹', '防法丹', '龙涎丹', '浩元丹', '云虚丹', '玄清丹', '金鼎丹', '辟邪丹', '体力丹']
+    const PILL_NAMES = ['突破丹', '疏经丹', '活血丹', '攻法丹', '防法丹', '龙涎丹', '浩元丹', '云虚丹', '玄清丹', '金鼎丹', '辟邪丹', '体力丹', '涅槃丹', '混元丹', '鸿蒙丹']
     PILL_NAMES.forEach(name => {
       const qty = pillInv[name] || 0
       if (qty > 0) {
@@ -205,22 +228,45 @@ async function loadBackpack() {
     })
 
     // Items (道具)
-    const ITEM_NAMES = ['功法残卷', '天机密令']
+    const ITEM_NAMES = ['功法残卷', '天机密令', '挑战书', '仙界令牌', '灵泉', '异火']
+    const bagMatInv = bag.materialInventory || {}
     ITEM_NAMES.forEach(name => {
-      const qty = pillInv[name] || 0
+      let qty = pillInv[name] || 0
+      // 部分道具（如圣墟团本掉落）存储在 materialInventory 中
+      qty += bagMatInv[name] || 0
+      // 仙界令牌使用专用字段 heavenTokens（优先级最高）
+      if (name === '仙界令牌') {
+        const ht = char.value?.heavenTokens || 0
+        qty = Math.max(qty, ht)
+      }
       if (qty > 0) {
         items.push({ name, _itemType: 'item', _itemId: name, _maxQty: qty, quantity: qty })
       }
     })
-    const heavenTokens = char.value?.heavenTokens || 0
-    if (heavenTokens > 0) {
-      items.push({ name: '仙界令牌', _itemType: 'item', _itemId: '仙界令牌', _maxQty: heavenTokens, quantity: heavenTokens })
-    }
 
     // Materials
     const carbon = char.value?.carbon || 0
     if (carbon > 0) {
       items.push({ name: '灵铁', _itemType: 'material', _itemId: '灵铁', _maxQty: carbon, quantity: carbon })
+    }
+
+    // 从 pillInventory + materialInventory 中找材料（草药/附魔材料等）
+    // 合并两处数量，避免同种材料被重复/遗漏
+    const pillNameSet = new Set(Object.keys(PILL_QUALITIES))
+    const itemNameSet = new Set(Object.keys(ITEM_QUALITIES))
+    const matQtyMap: Record<string, number> = {}
+    for (const [name, qty] of Object.entries(pillInv)) {
+      if (!pillNameSet.has(name) && !itemNameSet.has(name) && name !== '灵铁' && qty > 0) {
+        matQtyMap[name] = (matQtyMap[name] || 0) + (qty as number)
+      }
+    }
+    for (const [name, qty] of Object.entries(bagMatInv)) {
+      if (!pillNameSet.has(name) && !itemNameSet.has(name) && name !== '灵铁' && qty > 0) {
+        matQtyMap[name] = (matQtyMap[name] || 0) + (qty as number)
+      }
+    }
+    for (const [name, totalQty] of Object.entries(matQtyMap)) {
+      items.push({ name, _itemType: 'material', _itemId: name, _maxQty: totalQty, quantity: totalQty })
     }
 
     backpackItems.value = items
@@ -289,7 +335,7 @@ async function confirmListing() {
     if (activeTab.value === 'list-item') loadBackpack()
     if (activeTab.value === 'mine') loadMyListings()
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '上架失败', 'error')
+    ui.showToast(e?.message || '上架失败', 'error')
   } finally {
     listingLoading.value = false
   }
@@ -299,13 +345,73 @@ async function confirmListing() {
 const myListings = ref<any[]>([])
 const myListingsLoading = ref(false)
 
+// ── Market Info (slots, daily limit) ──
+const marketInfo = ref<any>(null)
+const marketInfoLoading = ref(false)
+const showExpandModal = ref(false)
+const expandLoading = ref(false)
+
+const expandStonesCost = computed(() => {
+  const count = marketInfo.value?.marketExpandCount || 0
+  return count < 10 ? (count + 1) * 500 : 0
+})
+const expandCarbonCost = computed(() => {
+  const count = marketInfo.value?.marketExpandCount || 0
+  return count < 10 ? (count + 1) * 10 : 0
+})
+const expandJadeCost = computed(() => {
+  const count = marketInfo.value?.marketExpandCount || 0
+  return count >= 10 ? (count - 9) * 1 : 0
+})
+const canExpand = computed(() => {
+  if (!marketInfo.value) return false
+  return marketInfo.value.marketSlots < marketInfo.value.maxSlots
+})
+async function loadMarketInfo() {
+  marketInfoLoading.value = true
+  try {
+    const res: any = await getMarketInfo()
+    marketInfo.value = res.data
+  } catch (e: any) {
+    // silent
+  } finally {
+    marketInfoLoading.value = false
+  }
+}
+
+function openExpandModal() {
+  showExpandModal.value = true
+  document.body.style.overflow = 'hidden'
+}
+
+function closeExpandModal() {
+  showExpandModal.value = false
+  document.body.style.overflow = ''
+}
+
+async function confirmExpand() {
+  expandLoading.value = true
+  try {
+    await expandMarketSlot()
+    ui.showToast('货架扩展成功！', 'success')
+    closeExpandModal()
+    characterStore.fetchCharacter()
+    await loadMarketInfo()
+    loadMyListings()
+  } catch (e: any) {
+    ui.showToast(e?.message || '扩展失败', 'error')
+  } finally {
+    expandLoading.value = false
+  }
+}
+
 async function loadMyListings() {
   myListingsLoading.value = true
   try {
     const res: any = await getMyMarketListings()
     myListings.value = res.data || []
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '加载失败', 'error')
+    ui.showToast(e?.message || '加载失败', 'error')
   } finally {
     myListingsLoading.value = false
   }
@@ -317,7 +423,7 @@ async function handleCancel(listingId: string) {
     ui.showToast('已下架', 'success')
     loadMyListings()
   } catch (e: any) {
-    ui.showToast(e?.response?.data?.message || '下架失败', 'error')
+    ui.showToast(e?.message || '下架失败', 'error')
   }
 }
 
@@ -343,6 +449,8 @@ function formatAffixName(type: string): string {
     hp: '气血上限', dodge: '闪避',
     critRate: '暴击率', critDmg: '暴击伤害',
     crit_rate: '暴击率', crit_dmg: '暴击伤害',
+    lifeSteal: '生命偷取', controlImmune: '免疫控制',
+    block: '格挡', thorns: '反震', penetrate: '穿透', healAmplify: '治疗加深',
     '气血': '气血上限', '防御力': '防御', '攻速': '攻击速度',
   }
   return map[type] || type
@@ -381,7 +489,7 @@ function getItemColor(listing: any): string {
   if (listing.itemType === 'pill') return '#6ee7b7'
   if (listing.itemType === 'item') return '#eab308'
   if (listing.itemType === 'material') return '#d4a574'
-  return 'rgba(255,255,255,0.15)'
+  return 'rgba(var(--color-overlay-rgb), 0.15)'
 }
 
 function getItemEnhance(listing: any): number {
@@ -404,7 +512,7 @@ function getBackpackItemColor(item: any): string {
   if (item._itemType === 'pill') return '#6ee7b7'
   if (item._itemType === 'material') return '#d4a574'
   if (item._itemType === 'item') return '#eab308'
-  return 'rgba(255,255,255,0.15)'
+  return 'rgba(var(--color-overlay-rgb), 0.15)'
 }
 
 function getBackpackItemTypeLabel(item: any): string {
@@ -444,12 +552,15 @@ function onTabChange(tab: TabName) {
   activeTab.value = tab
   if (tab === 'browse') loadBrowse()
   else if (tab === 'list-item') loadBackpack()
-  else if (tab === 'mine') loadMyListings()
+  else if (tab === 'mine') {
+    loadMyListings()
+    loadMarketInfo()
+  }
 }
 
 function qualityBorderGlow(quality: string): string {
-  if (!quality || quality === '白色') return 'rgba(255,255,255,0.03)'
-  return QUALITY_HEX[quality] || 'rgba(255,255,255,0.03)'
+  if (!quality || quality === '白色') return 'rgba(var(--color-overlay-rgb), 0.03)'
+  return QUALITY_HEX[quality] || 'rgba(var(--color-overlay-rgb), 0.03)'
 }
 </script>
 
@@ -498,11 +609,20 @@ function qualityBorderGlow(quality: string): string {
               <option v-for="opt in QUALITY_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
             </select>
           </div>
+          <div class="filter-group">
+            <label class="filter-label">排 序</label>
+            <select v-model="sortBy" @change="onFilterChange" class="filter-select">
+              <option value="newest">最新上架</option>
+              <option value="price_asc">最低价格</option>
+              <option value="price_desc">最高价格</option>
+            </select>
+          </div>
           <div class="filter-group filter-search-group">
             <label class="filter-label">搜 索</label>
             <input v-model="searchQuery" type="text" placeholder="物品名 / 卖家..." class="filter-input" @keyup.enter="onFilterChange" />
           </div>
           <button class="filter-search-btn" @click="onFilterChange">查 询</button>
+          <button class="filter-search-btn" @click="onFilterChange">刷 新</button>
         </div>
       </div>
 
@@ -524,10 +644,13 @@ function qualityBorderGlow(quality: string): string {
           <div class="browse-card-square bg-cover bg-center"
             :style="{
               border: '2px solid ' + getItemColor(listing),
-              backgroundImage: 'url(/img/daoyi.png)',
-              backgroundColor: 'rgba(255,255,255,0.02)',
+              backgroundImage: listing.itemType === 'skill' ? 'url(/img/gongfa.png)' : 'url(' + getEquipImage(getItemName(listing)) + ')',
+              backgroundColor: 'rgba(var(--color-overlay-rgb), 0.02)',
             }">
             <div v-if="getItemEnhance(listing) > 0" class="absolute top-0.5 right-0.5 text-[7px] font-bold text-gold-400 bg-depth-900/80 px-1 rounded border border-gold-400/20 leading-tight z-10">+{{ getItemEnhance(listing) }}</div>
+            <span v-if="listing.itemType === 'equipment' && getTierFromSet(listing.itemData?.setName)"
+                  class="absolute top-0 left-0 text-[7px] font-bold px-1 py-[1px] rounded-br z-10 leading-none"
+                  :style="tierBadgeStyle(getTierFromSet(listing.itemData?.setName)!)">T{{ getTierFromSet(listing.itemData?.setName) }}</span>
             <span class="absolute bottom-0 left-0 right-0 text-center text-[10px] font-bold leading-tight truncate px-1 pb-0.5" :style="getItemQuality(listing) ? qualityTextStyle(getItemQuality(listing)) : { color: '#d1d5db' }">
               {{ getItemName(listing) }}
             </span>
@@ -608,13 +731,16 @@ function qualityBorderGlow(quality: string): string {
           <div class="bp-card-square bg-cover bg-center"
             :style="{
               border: '2px solid ' + getBackpackItemColor(item),
-              backgroundImage: 'url(/img/daoyi.png)',
-              backgroundColor: 'rgba(255,255,255,0.02)',
+              backgroundImage: item._itemType === 'skill' ? 'url(/img/gongfa.png)' : 'url(' + getEquipImage(getBackpackItemDisplayName(item)) + ')',
+              backgroundColor: 'rgba(var(--color-overlay-rgb), 0.02)',
             }">
             <span v-if="item._itemType !== 'equipment' && item._maxQty > 1"
               class="bp-card-qty-badge">{{ item._maxQty }}</span>
             <div v-if="getItemEnhance(item) > 0"
               class="absolute top-0.5 right-0.5 text-[7px] font-bold text-gold-400 bg-depth-900/80 px-1 rounded border border-gold-400/20 leading-tight z-10">+{{ getItemEnhance(item) }}</div>
+            <span v-if="item._itemType === 'equipment' && getTierFromSet(item.setName)"
+                  class="absolute top-0 left-0 text-[7px] font-bold px-1 py-[1px] rounded-br z-10 leading-none"
+                  :style="tierBadgeStyle(getTierFromSet(item.setName)!)">T{{ getTierFromSet(item.setName) }}</span>
             <span class="absolute bottom-0 left-0 right-0 text-center text-[10px] font-bold leading-tight truncate px-1 pb-0.5" :style="getBackpackItemQuality(item) ? qualityTextStyle(getBackpackItemQuality(item)) : { color: '#d1d5db' }">
               {{ getBackpackItemDisplayName(item) }}
             </span>
@@ -625,6 +751,21 @@ function qualityBorderGlow(quality: string): string {
 
     <!-- ════════════════════════ 我的上架 Tab ════════════════════════ -->
     <template v-if="activeTab === 'mine'">
+
+      <!-- Shelf capacity bar -->
+      <div class="shelf-status-bar">
+        <div class="shelf-status-left">
+          <span class="shelf-status-icon">︙</span>
+          <span class="shelf-status-label">货架</span>
+          <span class="shelf-status-value" :class="{ 'text-crimson-400': marketInfo && marketInfo.activeListings >= marketInfo.marketSlots }">
+            {{ marketInfo?.activeListings ?? '?' }} / {{ marketInfo?.marketSlots ?? '?' }}
+          </span>
+        </div>
+        <div class="shelf-status-right">
+          <button v-if="canExpand" class="expand-slot-btn" @click="openExpandModal">扩展货架</button>
+          <span v-else class="slots-full-badge">已满</span>
+        </div>
+      </div>
 
       <div v-if="myListingsLoading" class="state-container">
         <div class="loading-ring"><div class="loading-ring-inner"></div></div>
@@ -643,10 +784,13 @@ function qualityBorderGlow(quality: string): string {
           <div class="browse-card-square bg-cover bg-center"
             :style="{
               border: '2px solid ' + getItemColor(listing),
-              backgroundImage: 'url(/img/daoyi.png)',
-              backgroundColor: 'rgba(255,255,255,0.02)',
+              backgroundImage: listing.itemType === 'skill' ? 'url(/img/gongfa.png)' : 'url(' + getEquipImage(getItemName(listing)) + ')',
+              backgroundColor: 'rgba(var(--color-overlay-rgb), 0.02)',
             }">
             <div v-if="getItemEnhance(listing) > 0" class="absolute top-0.5 right-0.5 text-[7px] font-bold text-gold-400 bg-depth-900/80 px-1 rounded border border-gold-400/20 leading-tight z-10">+{{ getItemEnhance(listing) }}</div>
+            <span v-if="listing.itemType === 'equipment' && getTierFromSet(listing.itemData?.setName)"
+                  class="absolute top-0 left-0 text-[7px] font-bold px-1 py-[1px] rounded-br z-10 leading-none"
+                  :style="tierBadgeStyle(getTierFromSet(listing.itemData?.setName)!)">T{{ getTierFromSet(listing.itemData?.setName) }}</span>
             <span class="absolute bottom-0 left-0 right-0 text-center text-[10px] font-bold leading-tight truncate px-1 pb-0.5" :style="getItemQuality(listing) ? qualityTextStyle(getItemQuality(listing)) : { color: '#d1d5db' }">
               {{ getItemName(listing) }}
             </span>
@@ -702,7 +846,10 @@ function qualityBorderGlow(quality: string): string {
               <div class="selected-preview">
                 <div class="flex items-center gap-3">
                   <div class="w-[40px] h-[40px] rounded overflow-hidden border border-dashed border-white/[0.12] flex items-center justify-center bg-white/[0.02] relative shrink-0">
-                    <img src="/img/daoyi.png" class="absolute inset-0 w-full h-full object-cover" alt="" />
+                    <img :src="getEquipImage(getBackpackItemDisplayName(selectedBackpackItem))" class="absolute inset-0 w-full h-full object-cover" alt="" />
+                    <span v-if="selectedBackpackItem._itemType === 'equipment' && getTierFromSet(selectedBackpackItem.setName)"
+                          class="absolute top-0 left-0 text-[7px] font-bold px-1 py-[1px] rounded-br z-10 leading-none"
+                          :style="tierBadgeStyle(getTierFromSet(selectedBackpackItem.setName)!)">T{{ getTierFromSet(selectedBackpackItem.setName) }}</span>
                   </div>
                   <div class="min-w-0">
                     <div class="flex items-center gap-2 flex-wrap">
@@ -791,7 +938,10 @@ function qualityBorderGlow(quality: string): string {
             <template v-if="detailListing.itemType === 'equipment'">
               <div class="flex items-center gap-3 mb-3">
                 <div class="w-[52px] h-[52px] rounded overflow-hidden border border-dashed border-white/[0.12] flex items-center justify-center bg-white/[0.02] relative shrink-0">
-                  <img src="/img/daoyi.png" class="absolute inset-0 w-full h-full object-cover" alt="" />
+                  <img :src="getEquipImage(getItemName(detailListing))" class="absolute inset-0 w-full h-full object-cover" alt="" />
+                  <span v-if="detailListing.itemType === 'equipment' && getTierFromSet(detailListing.itemData?.setName)"
+                        class="absolute top-0 left-0 text-[8px] font-bold px-1 py-[1px] rounded-br z-10 leading-none"
+                        :style="tierBadgeStyle(getTierFromSet(detailListing.itemData?.setName)!)">T{{ getTierFromSet(detailListing.itemData?.setName) }}</span>
                 </div>
                 <div class="min-w-0">
                   <h3 class="text-sm font-bold" :style="getItemQuality(detailListing) ? qualityTextStyle(getItemQuality(detailListing)) : {}">
@@ -799,6 +949,16 @@ function qualityBorderGlow(quality: string): string {
                     <span v-if="getItemEnhance(detailListing) > 0" class="text-[10px] font-bold text-gold-400 bg-depth-800/90 px-1.5 rounded border border-gold-400/20 ml-1.5">+{{ getItemEnhance(detailListing) }}</span>
                   </h3>
                   <div class="text-[10px] text-depth-400 mt-0.5">{{ getSlotName(detailListing) }}</div>
+                  <div class="flex items-center gap-1.5 mt-1">
+                    <span class="text-[9px] text-depth-500">战力</span>
+                    <span class="text-[11px] font-bold text-gold-400">{{ computeEquipPower(detailListing.itemData) }}</span>
+                    <span v-if="getMarketEquipDiff(detailListing) !== null"
+                          class="text-[10px] font-bold flex items-center gap-0.5"
+                          :class="(getMarketEquipDiff(detailListing) || 0) > 0 ? 'text-jade-400' : 'text-crimson-400'">
+                      {{ (getMarketEquipDiff(detailListing) || 0) > 0 ? '▲' : '▼' }}
+                      {{ Math.abs(getMarketEquipDiff(detailListing) || 0) }}
+                    </span>
+                  </div>
                 </div>
               </div>
               <!-- Base Attributes -->
@@ -823,7 +983,7 @@ function qualityBorderGlow(quality: string): string {
                 <div class="detail-affix-list">
                   <div v-for="(affix, i) in detailListing.itemData.affixes" :key="i" class="detail-affix-row">
                     <span class="text-depth-400">{{ formatAffixName(affix.type) }}</span>
-                    <span class="font-bold" :style="affixTextStyle(affix.value)">+{{ affix.value }}{{ affix.type === '暴击率' || affix.type === '暴击伤害' || affix.type === '攻击速度' || affix.type === '闪避' ? '%' : '' }}</span>
+                    <span class="font-bold" :style="affixTextStyle(affix.value)">+{{ affix.value }}{{ affix.type === '暴击率' || affix.type === '暴击伤害' || affix.type === '攻击速度' || affix.type === '闪避' || affix.type === '生命偷取' || affix.type === '免疫控制' || affix.type === '格挡' || affix.type === '反震' || affix.type === '穿透' || affix.type === '治疗加深' ? '%' : '' }}</span>
                   </div>
                 </div>
               </div>
@@ -882,7 +1042,7 @@ function qualityBorderGlow(quality: string): string {
             </template>
 
             <!-- Price & Seller Info -->
-            <div class="detail-section" style="border-top: 1px solid rgba(255,255,255,0.04); padding-top: 0.75rem;">
+            <div class="detail-section" style="border-top: 1px solid rgba(var(--color-overlay-rgb), 0.04); padding-top: 0.75rem;">
               <div class="detail-price-grid">
                 <div class="detail-price-item">
                   <span class="detail-price-lbl">卖家</span>
@@ -930,7 +1090,10 @@ function qualityBorderGlow(quality: string): string {
             <div class="selected-preview">
               <div class="flex items-center gap-3">
                 <div class="w-[40px] h-[40px] rounded overflow-hidden border border-dashed border-white/[0.12] flex items-center justify-center bg-white/[0.02] relative shrink-0">
-                  <img src="/img/daoyi.png" class="absolute inset-0 w-full h-full object-cover" alt="" />
+                  <img :src="getEquipImage(getItemName(buyListing))" class="absolute inset-0 w-full h-full object-cover" alt="" />
+                  <span v-if="buyListing.itemType === 'equipment' && getTierFromSet(buyListing.itemData?.setName)"
+                        class="absolute top-0 left-0 text-[7px] font-bold px-1 py-[1px] rounded-br z-10 leading-none"
+                        :style="tierBadgeStyle(getTierFromSet(buyListing.itemData?.setName)!)">T{{ getTierFromSet(buyListing.itemData?.setName) }}</span>
                 </div>
                 <div class="min-w-0">
                   <div class="flex items-center gap-2 flex-wrap">
@@ -978,6 +1141,77 @@ function qualityBorderGlow(quality: string): string {
             <button class="btn-secondary" @click="closeBuyModal">取 消</button>
             <button class="btn-primary" :disabled="!buyListing || buyQuantity < 1 || buyQuantity > buyListing.quantity" @click="confirmBuy">
               确认购买
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- ═══════ Expand Slot Popup ═══════ -->
+    <Teleport to="body">
+      <div v-if="showExpandModal" class="modal-overlay" @click.self="closeExpandModal">
+        <div class="modal-backdrop" @click="closeExpandModal"></div>
+        <div class="modal-panel" style="max-width: 400px;">
+          <div class="modal-header">
+            <div class="modal-header-deco"></div>
+            <h2 class="modal-title">扩展货架</h2>
+            <button class="modal-close" @click="closeExpandModal">✕</button>
+          </div>
+          <div class="modal-body">
+            <div class="expand-info">
+              <div class="expand-current">
+                <span class="expand-lbl">当前容量</span>
+                <span class="expand-val">{{ marketInfo?.marketSlots ?? '?' }} 格</span>
+              </div>
+              <div class="expand-arrow">→</div>
+              <div class="expand-next">
+                <span class="expand-lbl">扩展后</span>
+                <span class="expand-val text-jade-400">{{ (marketInfo?.marketSlots ?? 0) + 1 }} 格</span>
+              </div>
+            </div>
+
+            <div class="fee-display" style="margin-top: 1rem;">
+              <template v-if="expandStonesCost > 0">
+                <div class="fee-row">
+                  <span>消耗灵石</span>
+                  <span class="fee-value" :class="(characterStore.character?.spiritStones ?? 0) >= expandStonesCost ? 'text-gold-400' : 'text-crimson-400'">
+                    {{ formatNumber(expandStonesCost) }}
+                  </span>
+                </div>
+                <div class="fee-row">
+                  <span>消耗灵铁</span>
+                  <span class="fee-value" :class="(characterStore.character?.carbon ?? 0) >= expandCarbonCost ? 'text-depth-300' : 'text-crimson-400'">
+                    {{ expandCarbonCost }}
+                  </span>
+                </div>
+              </template>
+              <template v-if="expandJadeCost > 0">
+                <div class="fee-row">
+                  <span>消耗仙玉</span>
+                  <span class="fee-value" :class="(characterStore.character?.jade ?? 0) >= expandJadeCost ? 'text-gold-400' : 'text-crimson-400'">
+                    {{ expandJadeCost }}
+                  </span>
+                </div>
+              </template>
+              <div class="fee-row" style="border-top: 1px solid rgba(var(--color-overlay-rgb), 0.04); padding-top: 0.4rem; margin-top: 0.2rem;">
+                <span class="text-depth-500">扩展次数</span>
+                <span class="fee-value text-depth-400">第 {{ (marketInfo?.marketExpandCount ?? 0) + 1 }} 次</span>
+              </div>
+            </div>
+
+            <p class="form-hint" style="margin-top: 0.5rem; text-align: center;">
+              <template v-if="(marketInfo?.marketExpandCount ?? 0) < 10">
+                前10次扩展消耗递增 — 第 N 次消耗 N×500 灵石 + N×10 灵铁
+              </template>
+              <template v-else>
+                10次后扩展消耗仙玉递增 — 第 N 次消耗 {{ (marketInfo?.marketExpandCount ?? 0) - 9 }} 仙玉
+              </template>
+            </p>
+          </div>
+          <div class="modal-footer">
+            <button class="btn-secondary" @click="closeExpandModal">取 消</button>
+            <button class="btn-primary" :disabled="expandLoading" @click="confirmExpand">
+              {{ expandLoading ? '扩展中...' : '确认扩展' }}
             </button>
           </div>
         </div>
@@ -1038,8 +1272,8 @@ function qualityBorderGlow(quality: string): string {
   display: flex;
   gap: 0;
   margin-bottom: 1.25rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
-  background: rgba(255, 255, 255, 0.01);
+  border-bottom: var(--border-section);
+  background: rgba(var(--color-overlay-rgb), 0.01);
   border-radius: 0.25rem 0.25rem 0 0;
   overflow-x: auto;
 }
@@ -1062,7 +1296,7 @@ function qualityBorderGlow(quality: string): string {
 }
 .market-tab:hover {
   color: var(--color-depth-300, #9ca3af);
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--bg-section);
 }
 .market-tab.active {
   color: var(--color-jade-400, #6ee7b7);
@@ -1092,26 +1326,52 @@ function qualityBorderGlow(quality: string): string {
 
 /* ── Filter Panel ── */
 .filter-panel {
-  background: rgba(10, 10, 15, 0.4);
-  border: 1px solid rgba(255, 255, 255, 0.04);
+  background: rgba(var(--color-depth-900-rgb), 0.4);
+  border: var(--border-section);
   border-radius: 0.375rem;
-  padding: 0.75rem 1rem;
-  margin-bottom: 1.25rem;
+  padding: 0.5rem 0.75rem;
+  margin-bottom: 1rem;
 }
 .filter-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
+  gap: 0.4rem;
   align-items: flex-end;
 }
 .filter-group {
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
+  flex-shrink: 1;
+  min-width: 0;
+}
+.filter-group:not(.filter-search-group) {
+  flex: 1 1 0;
+  min-width: 64px;
 }
 .filter-search-group {
-  flex: 1;
-  min-width: 140px;
+  flex: 2 1 0;
+  min-width: 100px;
+}
+@media (max-width: 640px) {
+  .filter-row {
+    gap: 0.3rem;
+  }
+  .filter-panel {
+    padding: 0.4rem 0.5rem;
+  }
+  .filter-group:not(.filter-search-group) {
+    min-width: 56px;
+    flex: 1 1 0;
+  }
+  .filter-search-group {
+    flex: 1 1 auto;
+    min-width: 0;
+    order: 1;
+  }
+  .filter-search-btn {
+    order: 2;
+  }
 }
 .filter-label {
   font-size: 0.625rem;
@@ -1120,15 +1380,16 @@ function qualityBorderGlow(quality: string): string {
   padding-left: 0.15rem;
 }
 .filter-select, .filter-input {
-  background: rgba(10, 10, 15, 0.7);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(var(--color-depth-900-rgb), 0.7);
+  border: var(--border-section-strong);
   border-radius: 0.25rem;
-  padding: 0.4rem 0.6rem;
-  font-size: 0.8rem;
+  padding: 0.3rem 0.5rem;
+  font-size: 0.75rem;
   color: var(--color-depth-200, #d1d5db);
   outline: none;
   transition: border-color 0.25s, box-shadow 0.25s;
-  min-width: 100px;
+  width: 100%;
+  box-sizing: border-box;
 }
 .filter-select:focus, .filter-input:focus {
   border-color: rgba(110, 231, 183, 0.25);
@@ -1138,10 +1399,10 @@ function qualityBorderGlow(quality: string): string {
   background: linear-gradient(135deg, rgba(110, 231, 183, 0.08), rgba(212, 165, 116, 0.04));
   border: 1px solid rgba(110, 231, 183, 0.15);
   color: var(--color-jade-400, #6ee7b7);
-  font-size: 0.8rem;
+  font-size: 0.75rem;
   font-weight: 500;
-  letter-spacing: 0.15em;
-  padding: 0.4rem 1.2rem;
+  letter-spacing: 0.1em;
+  padding: 0.3rem 0.8rem;
   border-radius: 0.25rem;
   cursor: pointer;
   transition: all 0.25s;
@@ -1209,12 +1470,12 @@ function qualityBorderGlow(quality: string): string {
 .empty-scroll-icon {
   width: 4rem;
   height: 4rem;
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: var(--border-section-strong);
   border-radius: 0.25rem;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(10, 10, 15, 0.5);
+  background: rgba(var(--color-depth-900-rgb), 0.5);
   position: relative;
 }
 .empty-scroll-icon::before, .empty-scroll-icon::after {
@@ -1224,7 +1485,7 @@ function qualityBorderGlow(quality: string): string {
   transform: translateX(-50%);
   width: 60%;
   height: 1px;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--color-overlay-rgb), 0.04);
 }
 .empty-scroll-icon::before { top: 30%; }
 .empty-scroll-icon::after { bottom: 30%; }
@@ -1251,7 +1512,7 @@ function qualityBorderGlow(quality: string): string {
   align-items: center;
   gap: 0.75rem;
   background: rgba(12, 12, 20, 0.4);
-  border: 1px solid rgba(255, 255, 255, 0.04);
+  border: var(--border-section);
   border-radius: 0.375rem;
   padding: 0.5rem 0.75rem;
   transition: border-color 0.2s, background 0.2s;
@@ -1271,7 +1532,7 @@ function qualityBorderGlow(quality: string): string {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: var(--border-section-strong);
   position: relative;
   overflow: hidden;
   gap: 0.1rem;
@@ -1284,7 +1545,7 @@ function qualityBorderGlow(quality: string): string {
   font-size: 0.5rem;
   font-weight: 700;
   color: var(--color-gold-400, #d4a574);
-  background: rgba(10, 10, 15, 0.85);
+  background: rgba(var(--color-depth-900-rgb), 0.85);
   padding: 0.04rem 0.25rem;
   border-radius: 0.12rem;
   border: 1px solid rgba(212, 165, 116, 0.25);
@@ -1299,8 +1560,8 @@ function qualityBorderGlow(quality: string): string {
   font-weight: 600;
   padding: 0.05rem 0.3rem;
   border-radius: 0.12rem;
-  background: rgba(10, 10, 15, 0.85);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(var(--color-depth-900-rgb), 0.85);
+  border: 1px solid var(--border-subtle-3);
   letter-spacing: 0.06em;
   line-height: 1.2;
   backdrop-filter: blur(2px);
@@ -1363,7 +1624,7 @@ function qualityBorderGlow(quality: string): string {
 .browse-info-divider {
   width: 1px;
   height: 2.2rem;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--color-overlay-rgb), 0.04);
   flex-shrink: 0;
 }
 
@@ -1378,8 +1639,7 @@ function qualityBorderGlow(quality: string): string {
   color: var(--color-depth-500, #4b5563);
   letter-spacing: 0.15em;
   padding: 0.35rem 1rem;
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid rgba(255, 255, 255, 0.04);
+  background: var(--bg-section); border: var(--border-section);
   border-radius: 0.25rem;
   white-space: nowrap;
 }
@@ -1411,8 +1671,8 @@ function qualityBorderGlow(quality: string): string {
   padding: 1rem 0;
 }
 .page-btn {
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(var(--color-overlay-rgb), 0.03);
+  border: var(--border-section-strong);
   color: var(--color-depth-400, #6b7280);
   font-size: 0.75rem;
   padding: 0.4rem 1rem;
@@ -1422,9 +1682,9 @@ function qualityBorderGlow(quality: string): string {
   letter-spacing: 0.05em;
 }
 .page-btn:hover:not(.disabled) {
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(var(--color-overlay-rgb), 0.06);
   color: var(--color-depth-300, #9ca3af);
-  border-color: rgba(255, 255, 255, 0.1);
+  border-color: rgba(var(--color-overlay-rgb), 0.1);
 }
 .page-btn.disabled {
   opacity: 0.3;
@@ -1449,7 +1709,7 @@ function qualityBorderGlow(quality: string): string {
   transition: all 0.2s;
 }
 .page-num:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--color-overlay-rgb), 0.04);
   color: var(--color-depth-300, #9ca3af);
 }
 .page-num.current {
@@ -1470,8 +1730,8 @@ function qualityBorderGlow(quality: string): string {
   flex-wrap: wrap;
 }
 .bp-type-btn {
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: var(--bg-section);
+  border: 1px solid rgba(var(--color-overlay-rgb), 0.05);
   color: var(--color-depth-400, #6b7280);
   font-size: 0.75rem;
   padding: 0.35rem 0.9rem;
@@ -1481,7 +1741,7 @@ function qualityBorderGlow(quality: string): string {
   letter-spacing: 0.1em;
 }
 .bp-type-btn:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--color-overlay-rgb), 0.04);
   color: var(--color-depth-300, #9ca3af);
 }
 .bp-type-btn.active {
@@ -1529,7 +1789,7 @@ function qualityBorderGlow(quality: string): string {
   font-size: 0.55rem;
   font-weight: 700;
   color: var(--color-gold-400, #d4a574);
-  background: rgba(10, 10, 15, 0.85);
+  background: rgba(var(--color-depth-900-rgb), 0.85);
   padding: 0.05rem 0.3rem;
   border-radius: 0.15rem;
   border: 1px solid rgba(212, 165, 116, 0.2);
@@ -1557,8 +1817,8 @@ function qualityBorderGlow(quality: string): string {
   font-weight: 600;
   padding: 0.05rem 0.3rem;
   border-radius: 0.12rem;
-  background: rgba(10, 10, 15, 0.85);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(var(--color-depth-900-rgb), 0.85);
+  border: 1px solid var(--border-subtle-3);
   letter-spacing: 0.06em;
   line-height: 1.2;
   backdrop-filter: blur(2px);
@@ -1592,8 +1852,8 @@ function qualityBorderGlow(quality: string): string {
   max-height: 85vh;
   display: flex;
   flex-direction: column;
-  background: linear-gradient(160deg, rgba(17,17,24,0.98) 0%, rgba(10,10,15,0.99) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: var(--bg-modal-content);
+  border: var(--border-section-strong);
   border-radius: 0.5rem;
   box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
   overflow: hidden;
@@ -1601,7 +1861,7 @@ function qualityBorderGlow(quality: string): string {
 
 .detail-header {
   padding: 0.4rem 1.25rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  border-bottom: var(--border-section);
   position: relative;
 }
 
@@ -1645,7 +1905,7 @@ function qualityBorderGlow(quality: string): string {
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: var(--border-section-strong);
   margin: 0 auto;
 }
 
@@ -1686,23 +1946,23 @@ function qualityBorderGlow(quality: string): string {
   font-size: 0.65rem;
   padding: 0.1rem 0.5rem;
   border-radius: 0.2rem;
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: var(--border-section-strong);
 }
 
 .detail-tag-default {
   font-size: 0.65rem;
   color: var(--color-depth-400, #6b7280);
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(var(--color-overlay-rgb), 0.03);
   padding: 0.1rem 0.5rem;
   border-radius: 0.2rem;
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: var(--border-section-strong);
 }
 
 .detail-section {
   padding: 0.75rem;
   border-radius: 0.375rem;
-  background: rgba(255, 255, 255, 0.015);
-  border: 1px solid rgba(255, 255, 255, 0.04);
+  background: rgba(var(--color-overlay-rgb), 0.02);
+  border: var(--border-section);
 }
 
 .detail-section-title {
@@ -1804,7 +2064,7 @@ function qualityBorderGlow(quality: string): string {
 .modal-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(0, 0, 0, 0.65);
+  background: var(--bg-dark-overlay);
   backdrop-filter: blur(4px);
 }
 .modal-panel {
@@ -1816,13 +2076,13 @@ function qualityBorderGlow(quality: string): string {
   display: flex;
   flex-direction: column;
   background: rgba(12, 12, 22, 0.98);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: var(--border-section-strong);
   border-radius: 0.5rem;
   box-shadow: 0 24px 80px rgba(0, 0, 0, 0.5);
 }
 .modal-header {
   padding: 1.25rem 1.5rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  border-bottom: var(--border-section);
   position: relative;
   text-align: center;
 }
@@ -1852,7 +2112,7 @@ function qualityBorderGlow(quality: string): string {
   top: 1rem;
   right: 1rem;
   background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  border: var(--border-section-strong);
   color: var(--color-depth-400, #6b7280);
   width: 1.75rem;
   height: 1.75rem;
@@ -1866,7 +2126,7 @@ function qualityBorderGlow(quality: string): string {
 }
 .modal-close:hover {
   color: var(--color-depth-200, #d1d5db);
-  border-color: rgba(255, 255, 255, 0.12);
+  border-color: rgba(var(--color-overlay-rgb), 0.12);
 }
 
 .modal-body {
@@ -1900,8 +2160,8 @@ function qualityBorderGlow(quality: string): string {
 
 /* Selected item preview */
 .selected-preview {
-  background: rgba(255, 255, 255, 0.015);
-  border: 1px solid rgba(255, 255, 255, 0.04);
+  background: rgba(var(--color-overlay-rgb), 0.02);
+  border: var(--border-section);
   border-radius: 0.25rem;
   padding: 0.75rem;
   display: flex;
@@ -1917,8 +2177,8 @@ function qualityBorderGlow(quality: string): string {
   font-size: 0.65rem;
   padding: 0.05rem 0.4rem;
   border-radius: 0.2rem;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(var(--color-overlay-rgb), 0.03);
+  border: var(--border-section-strong);
   letter-spacing: 0.05em;
 }
 .preview-name {
@@ -1930,7 +2190,7 @@ function qualityBorderGlow(quality: string): string {
 .preview-enhance {
   font-size: 0.65rem;
   color: var(--color-depth-400, #6b7280);
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(var(--color-overlay-rgb), 0.03);
   padding: 0.05rem 0.35rem;
   border-radius: 0.15rem;
 }
@@ -1957,8 +2217,8 @@ function qualityBorderGlow(quality: string): string {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(var(--color-overlay-rgb), 0.03);
+  border: var(--border-section-strong);
   color: var(--color-depth-300, #9ca3af);
   border-radius: 0.2rem;
   cursor: pointer;
@@ -1966,11 +2226,11 @@ function qualityBorderGlow(quality: string): string {
   transition: all 0.2s;
 }
 .qty-btn:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(var(--color-overlay-rgb), 0.06);
 }
 .qty-input {
-  background: rgba(10, 10, 15, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(var(--color-depth-900-rgb), 0.6);
+  border: var(--border-section-strong);
   border-radius: 0.25rem;
   padding: 0.35rem 0.5rem;
   font-size: 0.85rem;
@@ -1999,8 +2259,8 @@ function qualityBorderGlow(quality: string): string {
   letter-spacing: 0.03em;
 }
 .price-input {
-  background: rgba(10, 10, 15, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(var(--color-depth-900-rgb), 0.6);
+  border: var(--border-section-strong);
   border-radius: 0.25rem;
   padding: 0.4rem 0.7rem;
   font-size: 0.85rem;
@@ -2015,8 +2275,8 @@ function qualityBorderGlow(quality: string): string {
 
 /* Fee display */
 .fee-display {
-  background: rgba(10, 10, 15, 0.4);
-  border: 1px solid rgba(255, 255, 255, 0.03);
+  background: rgba(var(--color-depth-900-rgb), 0.4);
+  border: 1px solid rgba(var(--color-overlay-rgb), 0.03);
   border-radius: 0.25rem;
   padding: 0.6rem 0.75rem;
   display: flex;
@@ -2040,11 +2300,11 @@ function qualityBorderGlow(quality: string): string {
   justify-content: flex-end;
   gap: 0.75rem;
   padding: 1rem 1.5rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.04);
+  border-top: 1px solid rgba(var(--color-overlay-rgb), 0.04);
 }
 .btn-secondary {
   background: transparent;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--border-subtle-3);
   color: var(--color-depth-400, #6b7280);
   font-size: 0.8rem;
   letter-spacing: 0.1em;
@@ -2054,7 +2314,7 @@ function qualityBorderGlow(quality: string): string {
   transition: all 0.2s;
 }
 .btn-secondary:hover {
-  border-color: rgba(255, 255, 255, 0.15);
+  border-color: rgba(var(--color-overlay-rgb), 0.15);
   color: var(--color-depth-300, #9ca3af);
 }
 .btn-primary {
@@ -2077,5 +2337,135 @@ function qualityBorderGlow(quality: string): string {
 .btn-primary:disabled {
   opacity: 0.35;
   cursor: not-allowed;
+}
+
+/* ═══════════════════════════════════════════
+   货架容量 + 每日限额
+   ═══════════════════════════════════════════ */
+
+.shelf-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.6rem 0.85rem;
+  background: rgba(12, 12, 20, 0.4);
+  border: var(--border-section);
+  border-radius: 0.375rem;
+  margin-bottom: 0.75rem;
+  flex-wrap: wrap;
+}
+.shelf-status-left {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.shelf-status-icon {
+  font-size: 0.85rem;
+  color: var(--color-depth-500, #4b5563);
+}
+.shelf-status-label {
+  font-size: 0.7rem;
+  color: var(--color-depth-400, #6b7280);
+  letter-spacing: 0.08em;
+}
+.shelf-status-value {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--color-depth-200, #d1d5db);
+  letter-spacing: 0.05em;
+}
+.shelf-status-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.shelf-daily-label {
+  font-size: 0.6rem;
+  color: var(--color-depth-500, #4b5563);
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+.shelf-daily-bar-wrap {
+  width: 60px;
+  height: 4px;
+  background: rgba(var(--color-overlay-rgb), 0.06);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.shelf-daily-bar {
+  height: 100%;
+  background: linear-gradient(90deg, var(--color-jade-400, #6ee7b7), rgba(110, 231, 183, 0.4));
+  border-radius: 2px;
+  transition: width 0.3s ease;
+}
+.shelf-daily-bar.bar-warn {
+  background: linear-gradient(90deg, #f87171, rgba(248, 113, 113, 0.4));
+}
+.shelf-daily-text {
+  font-size: 0.65rem;
+  color: var(--color-depth-500, #4b5563);
+  white-space: nowrap;
+}
+.expand-slot-btn {
+  background: linear-gradient(135deg, rgba(212, 165, 116, 0.08), rgba(212, 165, 116, 0.03));
+  border: 1px solid rgba(212, 165, 116, 0.15);
+  color: var(--color-gold-400, #d4a574);
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  padding: 0.3rem 0.7rem;
+  border-radius: 0.25rem;
+  cursor: pointer;
+  transition: all 0.25s;
+  white-space: nowrap;
+}
+.expand-slot-btn:hover {
+  background: linear-gradient(135deg, rgba(212, 165, 116, 0.14), rgba(212, 165, 116, 0.06));
+  border-color: rgba(212, 165, 116, 0.3);
+  box-shadow: 0 0 12px rgba(212, 165, 116, 0.06);
+}
+.slots-full-badge {
+  font-size: 0.65rem;
+  color: var(--color-depth-500, #4b5563);
+  letter-spacing: 0.08em;
+  padding: 0.25rem 0.6rem;
+  background: rgba(var(--color-overlay-rgb), 0.02);
+  border: var(--border-section);
+  border-radius: 0.2rem;
+  white-space: nowrap;
+}
+
+/* Expand modal */
+.expand-info {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: 1rem;
+  background: rgba(var(--color-overlay-rgb), 0.02);
+  border: var(--border-section);
+  border-radius: 0.375rem;
+}
+.expand-current, .expand-next {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+}
+.expand-lbl {
+  font-size: 0.65rem;
+  color: var(--color-depth-500, #4b5563);
+  letter-spacing: 0.05em;
+}
+.expand-val {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--color-depth-200, #d1d5db);
+  letter-spacing: 0.05em;
+}
+.expand-arrow {
+  font-size: 1.2rem;
+  color: var(--color-depth-500, #4b5563);
 }
 </style>

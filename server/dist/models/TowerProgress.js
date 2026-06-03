@@ -55,7 +55,7 @@ const TowerProgressSchema = new mongoose_1.Schema({
         default: 0,
     },
     floorCache: {
-        type: [{ floor: Number, monsterPassives: [String], monsterName: String, monsterRarity: String }],
+        type: [{ floor: Number, monsterPassives: [String], monsterName: String, monsterRarity: String, monsterActiveSkill: mongoose_1.Schema.Types.Mixed }],
         default: [],
     },
 }, { timestamps: true });
