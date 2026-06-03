@@ -3,4 +3,10 @@ client/dist/
 server/dist/
 server/.env
 .env
-# .dockerignore is tracked, not ignored
+*.log
+*.tsbuildinfo
+screenshot*.png
+screenshot.ps1
+beta_test.js
+demo-effect.html
+img/
