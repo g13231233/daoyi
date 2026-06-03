@@ -321,7 +321,7 @@ export class MarketService {
     if (listing.itemType === 'equipment') {
       buyAttachment.itemData = listing.itemData;
     } else if (listing.itemType === 'skill') {
-      buyAttachment.itemId = String(listing.itemData?.skillId || '');
+      buyAttachment.itemId = listing.itemData?.skillName || String(listing.itemData?.skillId || '');
     } else if (listing.itemType === 'pill') {
       buyAttachment.name = listing.itemData?.pillName || '未知';
     } else if (listing.itemType === 'material') {

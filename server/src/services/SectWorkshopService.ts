@@ -9,6 +9,8 @@ import {
 } from '../models';
 import { AppError } from '../middleware';
 import { ENCHANT_MATERIALS, ENCHANT_MATERIAL_MAP, SKILL_RARITIES } from '../types/game';
+import { sectService } from './SectService';
+import { questService } from './QuestService';
 
 const WORKSHOP_FACILITIES = ['decomposition', 'synthesis', 'enhance', 'enchant'] as const;
 type WorkshopFacility = typeof WORKSHOP_FACILITIES[number];
@@ -396,6 +398,10 @@ class SectWorkshopService {
     if (success) {
       await Equipment.findByIdAndUpdate(equipmentId, { $inc: { enhanceLevel: 1 } });
       await Character.findByIdAndUpdate(characterId, { $inc: { carbon: -ironCost } });
+      // 宗门每日任务：装备淬炼
+      sectService.updateMissionProgress(characterId, 'daily', 5, 1).catch(() => {});
+      // 每周任务：强化达人
+      questService.reportProgress(characterId.toString(), 'weekly_enhance', 1).catch(() => {});
     } else {
       // 失败不掉级，只消耗灵铁
       await Character.findByIdAndUpdate(characterId, { $inc: { carbon: -ironCost } });

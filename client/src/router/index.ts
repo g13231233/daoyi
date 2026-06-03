@@ -175,12 +175,6 @@ const router = createRouter({
       meta: { requiresAuth: true, requiresCharacter: true },
     },
     {
-      path: '/battle/:mapId',
-      name: 'Battle',
-      component: () => import('../views/BattleView.vue'),
-      meta: { requiresAuth: true, requiresCharacter: true },
-    },
-    {
       path: '/team-battle/:teamId',
       name: 'TeamBattle',
       component: () => import('../views/TeamBattleView.vue'),

@@ -3,7 +3,7 @@ import { authMiddleware } from '../middleware';
 import {
   mapController, equipmentController, bagController,
   skillController, mailController, arenaController,
-  treasureController, shopController, battleController, teamController,
+  treasureController, shopController, teamController,
   enhanceController, leaderboardController, marketController, towerController,
   redemptionCodeController, heavenBossController, monthlyCardController, farmController,
   alchemyController, onlineController, achievementController,
@@ -91,12 +91,6 @@ router.post('/team/create', teamController.create.bind(teamController));
 router.post('/team/join', teamController.join.bind(teamController));
 router.post('/team/leave', teamController.leave.bind(teamController));
 router.post('/team/start-battle', teamController.startBattle.bind(teamController));
-
-// Battle
-router.post('/battle/start', battleController.start.bind(battleController));
-router.post('/battle/tick', battleController.tick.bind(battleController));
-router.post('/battle/skill', battleController.useSkill.bind(battleController));
-router.post('/battle/finish', battleController.finish.bind(battleController));
 
 // Shop
 router.get('/shop/status', shopController.status.bind(shopController));

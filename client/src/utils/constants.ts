@@ -685,7 +685,7 @@ export const CHECKIN_TOTAL_DAYS = 30
 export const MAX_MAKEUP_PER_MONTH = 5
 
 export const DAILY_CHECKIN_REWARDS: CheckinReward[] = [
-  { day: 1,  type: 'equipment',    name: '木剑',    quantity: 1, quality: '彩色', description: '彩色木剑' },
+  { day: 1,  type: 'equipment',    name: '木剑',    quantity: 1, quality: '白色', description: '木剑' },
   { day: 2,  type: 'spiritStones', name: '灵石',    quantity: 500,               description: '灵石×500' },
   { day: 3,  type: 'pill',         name: '体力丹',  quantity: 1,                 description: '体力丹×1' },
   { day: 4,  type: 'spiritStones', name: '灵石',    quantity: 800,               description: '灵石×800' },

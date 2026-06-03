@@ -683,44 +683,6 @@ const currentEnchantMaterials = computed(() => {
   return ENCHANT_MATERIALS.filter(m => m.mapId === selectedMap.value.id)
 })
 
-// ── Solo challenge drops (凡间 only) ──
-const showSoloDrops = ref(false)
-
-const soloEquipDropItems = computed(() => {
-  if (!selectedMap.value?.equipDropRate) return []
-  const theme = MAP_SET_THEME[selectedMap.value.id] || QUALITY_SET_MAP[Object.keys(selectedMap.value.qualityRatio || {})[0]]
-  if (!theme || !PIECE_NAMES[theme]) return []
-  const items: Array<{ name: string; quality: string; image: string }> = []
-  for (const quality of ['白色', '绿色', '蓝色']) {
-    for (const pieceName of Object.values(PIECE_NAMES[theme])) {
-      items.push({ name: pieceName, quality, image: getEquipImage(pieceName) })
-    }
-  }
-  return items
-})
-
-const soloHerbDropItems = computed(() => {
-  if (!selectedMap.value?.herbDropRate) return []
-  const items: Array<{ name: string; quality: string }> = []
-  const whiteHerbs = Object.entries(FARM_HERB_QUALITIES)
-    .filter(([, q]) => q === '白色')
-    .map(([name]) => name)
-  for (const herbName of whiteHerbs) {
-    items.push({ name: herbName, quality: '白色' })
-  }
-  return items // No 灵泉/异火 for solo
-})
-
-const soloSkillDropItems = computed(() => {
-  if (!selectedMap.value?.skillDropRate) return []
-  const items: Array<{ name: string; quality: string }> = []
-  const skillNames = ['玄雷天诀', '焚焱天诀', '玄冰天诀', '厚土天诀', '金刚天诀', '青木天诀', '太阴冥咒', '玄甲真经', '五气朝元', '吸星大法', '金钟神笈', '回春要术', '化血魔功', '崔金断玉', '万剑朝宗', '法天象地', '破甲秘术', '普渡众仙', '仁心真经', '五色神诀', '御火秘典']
-  for (const skillName of skillNames) {
-    items.push({ name: skillName, quality: '白色' })
-  }
-  return items
-})
-
 onMounted(async () => {
   if (route.query.tab === 'heaven') {
     poolTab.value = 'heaven'
@@ -843,22 +805,6 @@ onUnmounted(() => {
   socketCleanups.length = 0
 })
 
-
-function handleSoloBattle(mapId: number) {
-  const map = maps.value.find(m => m.id === mapId)
-  if (!map) return
-  const needStamina = map.type === '圣墟' ? 10 : 5
-  if (!characterStore.character || characterStore.character.stamina < needStamina) { ui.showToast(`体力不足，需要${needStamina}点体力`, 'error'); return }
-  if (!map?.isUnlocked) { ui.showToast('地图未解锁', 'error'); return }
-  if (map.type === '圣墟' && (!characterStore.character.heavenTokens || characterStore.character.heavenTokens < 1)) {
-    ui.showToast('仙界令牌不足，挑战圣墟需要 1 个仙界令牌', 'error'); return
-  }
-  if (currentTeam.value) {
-    ui.showToast('请先退出当前队伍', 'error'); return
-  }
-  closeDetail()
-  router.push(`/battle/${mapId}`)
-}
 
 async function handleTeamCreate(mapId: number) {
   const map = maps.value.find(m => m.id === mapId)
@@ -1490,26 +1436,7 @@ async function handleJoinTeam(teamId: string) {
 
               <!-- Drops tab -->
               <div v-if="detailTab === 'drops'" class="max-h-56 overflow-y-auto scroll-container -mx-1 px-1 space-y-3">
-                <!-- Solo/Team toggle for 凡间 maps -->
-                <div v-if="selectedMap.type === '凡间'" class="flex gap-2 pt-1">
-                  <button class="text-[11px] px-3 py-1 rounded font-medium transition-colors"
-                          :class="!showSoloDrops
-                            ? 'bg-jade-400/12 text-jade-400 border border-jade-400/20'
-                            : 'text-depth-400 border border-white/[0.06] hover:text-depth-200'"
-                          @click="showSoloDrops = false">
-                    组队掉落
-                  </button>
-                  <button class="text-[11px] px-3 py-1 rounded font-medium transition-colors"
-                          :class="showSoloDrops
-                            ? 'bg-jade-400/12 text-jade-400 border border-jade-400/20'
-                            : 'text-depth-400 border border-white/[0.06] hover:text-depth-200'"
-                          @click="showSoloDrops = true">
-                    单人挑战
-                  </button>
-                </div>
-
-                <!-- ═══ TEAM DROPS (full) ═══ -->
-                <template v-if="!showSoloDrops">
+                <!-- ═══ DROPS ═══ -->
                   <!-- Equipment drops -->
                   <template v-if="equipDropItems.length > 0">
                     <div class="flex items-center gap-2 pt-2">
@@ -1619,94 +1546,6 @@ async function handleJoinTeam(teamId: string) {
                       </div>
                     </div>
                   </template>
-                </template>
-
-                <!-- ═══ SOLO DROPS (reduced) ═══ -->
-                <template v-if="showSoloDrops">
-                  <!-- Solo equipment drops (white-blue) -->
-                  <template v-if="soloEquipDropItems.length > 0">
-                    <div class="flex items-center gap-2 pt-2">
-                      <div class="h-px flex-1 bg-white/[0.06]"></div>
-                      <span class="text-[10px] font-bold tracking-wider text-depth-400">装备掉落</span>
-                      <span class="text-[9px] text-depth-500">白~蓝</span>
-                      <div class="h-px flex-1 bg-white/[0.06]"></div>
-                    </div>
-                    <div class="grid grid-cols-4 gap-1.5">
-                      <div v-for="item in soloEquipDropItems" :key="item.name + item.quality"
-                           class="rounded overflow-hidden border-2 border-solid bg-white/[0.02] bg-cover bg-center relative aspect-square flex flex-col items-center justify-end cursor-default"
-                           :style="{ borderColor: QUALITY_HEX[item.quality], backgroundImage: 'url(' + item.image + ')' }">
-                        <span class="text-[10px] font-medium leading-tight truncate w-full text-center px-0.5 pb-0.5 bg-depth-900/60"
-                              :style="qualityTextStyle(item.quality)">
-                          {{ item.name }}
-                        </span>
-                      </div>
-                    </div>
-                  </template>
-
-                  <!-- Solo herb drops (white only, no 灵泉/异火) -->
-                  <template v-if="soloHerbDropItems.length > 0">
-                    <div class="flex items-center gap-2 pt-1">
-                      <div class="h-px flex-1 bg-white/[0.06]"></div>
-                      <span class="text-[10px] font-bold tracking-wider text-depth-400">草药掉落</span>
-                      <span class="text-[9px] text-depth-500">白色</span>
-                      <div class="h-px flex-1 bg-white/[0.06]"></div>
-                    </div>
-                    <div class="grid grid-cols-4 gap-1.5">
-                      <div v-for="item in soloHerbDropItems" :key="item.name"
-                           class="rounded overflow-hidden border-2 border-solid bg-white/[0.02] bg-cover bg-center relative aspect-square flex flex-col items-center justify-end cursor-default"
-                           :style="{ borderColor: QUALITY_HEX[item.quality], backgroundImage: 'url(' + getEquipImage(item.name) + ')' }">
-                        <span class="text-[10px] font-medium leading-tight truncate w-full text-center px-0.5 pb-0.5 bg-depth-900/60"
-                              :style="qualityTextStyle(item.quality)">
-                          {{ item.name }}
-                        </span>
-                      </div>
-                    </div>
-                  </template>
-
-                  <!-- Solo skill drops (white only) -->
-                  <template v-if="soloSkillDropItems.length > 0">
-                    <div class="flex items-center gap-2 pt-1">
-                      <div class="h-px flex-1 bg-white/[0.06]"></div>
-                      <span class="text-[10px] font-bold tracking-wider text-depth-400">功法掉落</span>
-                      <span class="text-[9px] text-depth-500">白色</span>
-                      <div class="h-px flex-1 bg-white/[0.06]"></div>
-                    </div>
-                    <div class="grid grid-cols-4 gap-1.5">
-                      <div v-for="sk in soloSkillDropItems" :key="sk.name"
-                           class="rounded overflow-hidden border-2 border-solid bg-white/[0.02] bg-cover bg-center relative aspect-square flex flex-col items-center justify-end cursor-default"
-                           :style="{ borderColor: QUALITY_HEX[sk.quality], backgroundImage: 'url(/img/gongfa.png)' }">
-                        <span class="text-[10px] font-medium leading-tight truncate w-full text-center px-0.5 pb-0.5 bg-depth-900/60"
-                              :style="qualityTextStyle(sk.quality)">
-                          {{ sk.name }}
-                        </span>
-                      </div>
-                    </div>
-                  </template>
-
-                  <!-- Solo: 挑战书 -->
-                  <template v-if="selectedMap.type === '凡间'">
-                    <div class="flex items-center gap-2 pt-1">
-                      <div class="h-px flex-1 bg-white/[0.06]"></div>
-                      <span class="text-[10px] font-bold tracking-wider text-depth-400">特殊掉落</span>
-                      <div class="h-px flex-1 bg-white/[0.06]"></div>
-                    </div>
-                    <div class="grid grid-cols-4 gap-1.5">
-                      <div class="rounded overflow-hidden border-2 border-solid bg-white/[0.02] bg-cover bg-center relative aspect-square flex flex-col items-center justify-end cursor-default"
-                           :style="{ borderColor: QUALITY_HEX['金色'], backgroundImage: 'url(/img/tiaozhanshu.png)' }">
-                        <span class="text-[10px] font-medium leading-tight truncate w-full text-center px-0.5 pb-0.5 bg-depth-900/60"
-                              :style="qualityTextStyle('金色')">
-                          挑战书
-                        </span>
-                      </div>
-                    </div>
-                  </template>
-
-                  <!-- Solo hint -->
-                  <div class="text-[10px] text-depth-500 italic text-center pt-1 pb-1">
-                    单人挑战只掉落以上物品 · 组队可获得完整掉落
-                  </div>
-                </template>
-
                 <!-- Consumption -->
                 <div class="flex items-center gap-2 pt-1">
                   <div class="h-px flex-1 bg-white/[0.06]"></div>
@@ -1726,14 +1565,6 @@ async function handleJoinTeam(teamId: string) {
               <button class="flex-1 py-2 text-sm font-medium rounded-lg transition-all duration-200"
                       :class="canEnterMap(selectedMap)
                         ? 'bg-jade-400/10 text-jade-400 border border-jade-400/15 hover:bg-jade-400/15 hover:border-jade-400/25'
-                        : 'bg-white/[0.04] text-depth-500 border border-white/[0.06] cursor-not-allowed opacity-40'"
-                      :disabled="!canEnterMap(selectedMap)"
-                      @click="handleSoloBattle(selectedMap.id)">
-                单人挑战
-              </button>
-              <button class="flex-1 py-2 text-sm font-medium rounded-lg transition-all duration-200"
-                      :class="canEnterMap(selectedMap)
-                        ? 'bg-white/[0.04] text-depth-200 border border-white/[0.06] hover:bg-white/[0.08]'
                         : 'bg-white/[0.04] text-depth-500 border border-white/[0.06] cursor-not-allowed opacity-40'"
                       :disabled="!canEnterMap(selectedMap)"
                       @click="handleTeamCreate(selectedMap.id)">

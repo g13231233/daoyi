@@ -62,10 +62,11 @@ export class ShopService {
       if (!dailyRecord) {
         dailyRecord = new DailyRecord({ characterId, date: today });
       }
+
+      const result = await this.generateSkillDraw(characterId, true, false);
       dailyRecord.freeDrawSkill = true;
       await dailyRecord.save();
-
-      return this.generateSkillDraw(characterId, true, false);
+      return result;
     }
 
     throw new AppError(8001, '免费抽取已用完，下次重置时间早上6点');
@@ -109,10 +110,11 @@ export class ShopService {
       if (!dailyRecord) {
         dailyRecord = new DailyRecord({ characterId, date: today });
       }
+
+      const result = await this.generatePillDraw(characterId, true);
       dailyRecord.freeDrawPill = true;
       await dailyRecord.save();
-
-      return this.generatePillDraw(characterId, true);
+      return result;
     }
 
     throw new AppError(8001, '免费抽取已用完，下次重置时间早上6点');

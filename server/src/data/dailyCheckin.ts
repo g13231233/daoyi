@@ -10,11 +10,11 @@ export interface CheckinReward {
 /**
  * 30天签到奖励配置
  * 每天只能获得一种奖励
- * Day 1: 彩色木剑（特殊装备）
+ * Day 1: 木剑
  * Day 30: 随机彩色功法
  */
 export const DAILY_CHECKIN_REWARDS: CheckinReward[] = [
-  { day: 1,  type: 'equipment',    name: '木剑',    quantity: 1, quality: '彩色', description: '彩色木剑' },
+  { day: 1,  type: 'equipment',    name: '木剑',    quantity: 1,               description: '木剑' },
   { day: 2,  type: 'spiritStones', name: '灵石',    quantity: 500,               description: '灵石×500' },
   { day: 3,  type: 'pill',         name: '体力丹',  quantity: 1,                 description: '体力丹×1' },
   { day: 4,  type: 'spiritStones', name: '灵石',    quantity: 800,               description: '灵石×800' },

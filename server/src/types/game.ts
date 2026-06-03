@@ -153,7 +153,7 @@ export const MAP_CONFIG = [
     id: 1, name: '灵雾林', type: '凡间', unlockRealm: '练气',
     monsterCount: 6, monsterIds: [1, 2, 3, 4, 5, 6],
     waves: { 1: [1, 2, 3], 2: [4, 5], 3: [6] },
-    equipDropRate: 0.25, qualityRatio: { '白色': 0.60, '绿色': 0.20, '蓝色': 0.10, '紫色': 0.05, '金色': 0.03, '红色': 0.015, '彩色': 0.005 },
+    equipDropRate: 0.25, qualityRatio: { '白色': 1.0 },
     skillDropRate: 0.08, skillQualityRatio: { '白色': 1.00 },
   },
   {
@@ -167,7 +167,7 @@ export const MAP_CONFIG = [
     id: 3, name: '玄铁矿洞', type: '凡间', unlockRealm: '金丹',
     monsterCount: 6, monsterIds: [13, 14, 15, 16, 17, 18],
     waves: { 1: [13, 14, 15], 2: [16, 17], 3: [18] },
-    equipDropRate: 0.30, qualityRatio: { '白色': 0.15, '绿色': 0.50, '蓝色': 0.18, '紫色': 0.10, '金色': 0.04, '红色': 0.02, '彩色': 0.01 },
+    equipDropRate: 0.30, qualityRatio: { '绿色': 1.0 },
     skillDropRate: 0.10, skillQualityRatio: { '白色': 0.30, '绿色': 0.70 },
   },
   {
@@ -181,7 +181,7 @@ export const MAP_CONFIG = [
     id: 5, name: '碧波涧', type: '凡间', unlockRealm: '化神',
     monsterCount: 6, monsterIds: [25, 26, 27, 28, 29, 30],
     waves: { 1: [25, 26, 27], 2: [28, 29], 3: [30] },
-    equipDropRate: 0.35, qualityRatio: { '白色': 0.08, '绿色': 0.12, '蓝色': 0.45, '紫色': 0.18, '金色': 0.10, '红色': 0.05, '彩色': 0.02 },
+    equipDropRate: 0.35, qualityRatio: { '蓝色': 1.0 },
     skillDropRate: 0.12, skillQualityRatio: { '白色': 0.15, '绿色': 0.25, '蓝色': 0.60 },
   },
   {
@@ -195,7 +195,7 @@ export const MAP_CONFIG = [
     id: 7, name: '玄冥谷', type: '凡间', unlockRealm: '合体',
     monsterCount: 6, monsterIds: [37, 38, 39, 40, 41, 42],
     waves: { 1: [37, 38, 39], 2: [40, 41], 3: [42] },
-    equipDropRate: 0.40, qualityRatio: { '白色': 0.04, '绿色': 0.08, '蓝色': 0.12, '紫色': 0.40, '金色': 0.20, '红色': 0.10, '彩色': 0.06 },
+    equipDropRate: 0.40, qualityRatio: { '紫色': 1.0 },
     skillDropRate: 0.12, skillQualityRatio: { '白色': 0.10, '绿色': 0.15, '蓝色': 0.20, '紫色': 0.55 },
   },
   {
@@ -209,7 +209,7 @@ export const MAP_CONFIG = [
     id: 9, name: '天雷台', type: '凡间', unlockRealm: '渡劫',
     monsterCount: 6, monsterIds: [49, 50, 51, 52, 53, 54],
     waves: { 1: [49, 50, 51], 2: [52, 53], 3: [54] },
-    equipDropRate: 0.45, qualityRatio: { '白色': 0.03, '绿色': 0.05, '蓝色': 0.08, '紫色': 0.15, '金色': 0.35, '红色': 0.22, '彩色': 0.12 },
+    equipDropRate: 0.45, qualityRatio: { '金色': 1.0 },
     skillDropRate: 0.15, skillQualityRatio: { '白色': 0.05, '绿色': 0.08, '蓝色': 0.12, '紫色': 0.20, '金色': 0.55 },
   },
   {
@@ -223,7 +223,7 @@ export const MAP_CONFIG = [
     id: 11, name: '太古遗迹', type: '凡间', unlockRealm: '圣尊',
     monsterCount: 6, monsterIds: [61, 62, 63, 64, 65, 66],
     waves: { 1: [61, 62, 63], 2: [64, 65], 3: [66] },
-    equipDropRate: 0.50, qualityRatio: { '白色': 0.02, '绿色': 0.03, '蓝色': 0.05, '紫色': 0.08, '金色': 0.15, '红色': 0.40, '彩色': 0.27 },
+    equipDropRate: 0.50, qualityRatio: { '红色': 1.0 },
     skillDropRate: 0.18, skillQualityRatio: { '白色': 0.03, '绿色': 0.05, '蓝色': 0.08, '紫色': 0.12, '金色': 0.22, '红色': 0.50 },
   },
   {
@@ -238,7 +238,7 @@ export const MAP_CONFIG = [
     id: 14, name: '混沌深渊', type: '圣墟', unlockRealm: '道尊',
     monsterCount: 7, monsterIds: [79, 80, 81, 82, 83, 78, 84],
     waves: { 1: [79, 80, 81], 2: [82, 83], 3: [78, 84] },
-    equipDropRate: 0.8, qualityRatio: { '白色': 0.03, '绿色': 0.05, '蓝色': 0.08, '紫色': 0.12, '金色': 0.18, '红色': 0.28, '彩色': 0.001 },
+    equipDropRate: 0.8, qualityRatio: { '彩色': 1.0 },
     herbDropRate: 1.0, herbQualityRatio: { '白色': 0.03, '绿色': 0.05, '蓝色': 0.08, '紫色': 0.12, '金色': 0.18, '红色': 0.28, '彩色': 0.001 },
     skillDropRate: 0.25, skillQualityRatio: { '白色': 0.03, '绿色': 0.05, '蓝色': 0.08, '紫色': 0.12, '金色': 0.18, '红色': 0.28, '彩色': 0.001 },
   },
@@ -522,11 +522,11 @@ export function stripSetQuality(name: string): string {
 }
 
 /**
- * Build the full 49-entry EQUIPMENT_SETS map.
- * Key format: "粗布套装·白色" (theme + quality)
- * Each tier has 7 quality variants. Quality provides a small multiplier on base values.
+ * Build the 7-entry EQUIPMENT_SETS map.
+ * Each tier (T1-T7) has exactly one quality:
+ *   T1(粗布)=白色, T2(青铜)=绿色, T3(精钢)=蓝色, T4(玄铁)=紫色, T5(灵玉)=金色, T6(天罡)=红色, T7(混沌)=彩色
  * affixCount = tierIndex + 1 (T1=1, T2=2, ..., T7=7).
- * Also adds backward-compatible bare keys like "粗布套装" → theme's white-quality variant.
+ * Keys are theme names (e.g. "粗布套装").
  */
 function buildEquipmentSets(): Record<string, EquipmentSetConfig> {
   const qualities = Object.keys(QUALITY_MULTIPLIERS);
@@ -534,54 +534,46 @@ function buildEquipmentSets(): Record<string, EquipmentSetConfig> {
   for (let ti = 0; ti < SET_THEMES.length; ti++) {
     const theme = SET_THEMES[ti];
     const tierCfg = TIER_BASE_CONFIG[ti];
-    for (let qi = 0; qi < qualities.length; qi++) {
-      const quality = qualities[qi];
-      const qm = QUALITY_MULTIPLIERS[quality];
-      const key = `${theme}·${quality}`;
+    const quality = qualities[ti]; // tier index → fixed quality
+    const qm = QUALITY_MULTIPLIERS[quality];
 
-      // Apply quality multiplier to slot base stats
-      const slots: Record<string, any> = {};
-      for (const [slot, attrs] of Object.entries(tierCfg.slots)) {
-        const multiplied: Record<string, number> = {};
-        for (const [attr, val] of Object.entries(attrs)) {
-          multiplied[attr] = Math.max(1, Math.round(val * qm.stat));
-        }
-        slots[slot] = multiplied;
+    // Apply quality multiplier to slot base stats
+    const slots: Record<string, any> = {};
+    for (const [slot, attrs] of Object.entries(tierCfg.slots)) {
+      const multiplied: Record<string, number> = {};
+      for (const [attr, val] of Object.entries(attrs)) {
+        multiplied[attr] = Math.max(1, Math.round(val * qm.stat));
       }
+      slots[slot] = multiplied;
+    }
 
-      // Apply quality multiplier to set bonuses
-      const setBonus: EquipmentSetConfig['setBonus'] = { 2: {}, 4: {}, 6: {}, 8: {} };
-      const sbKeys: (keyof EquipmentSetConfig['setBonus'])[] = [2, 4, 6, 8];
-      for (const sbKey of sbKeys) {
-        const bonus = tierCfg.setBonus[sbKey];
-        if (!bonus) continue;
-        const multiplied: Record<string, number> = {};
-        for (const [attr, val] of Object.entries(bonus)) {
-          multiplied[attr] = Math.round(val * qm.set);
-        }
-        setBonus[sbKey] = multiplied;
+    // Apply quality multiplier to set bonuses
+    const setBonus: EquipmentSetConfig['setBonus'] = { 2: {}, 4: {}, 6: {}, 8: {} };
+    const sbKeys: (keyof EquipmentSetConfig['setBonus'])[] = [2, 4, 6, 8];
+    for (const sbKey of sbKeys) {
+      const bonus = tierCfg.setBonus[sbKey];
+      if (!bonus) continue;
+      const multiplied: Record<string, number> = {};
+      for (const [attr, val] of Object.entries(bonus)) {
+        multiplied[attr] = Math.round(val * qm.set);
       }
-
-      // Apply quality multiplier to affix range
-      const affixRange: [number, number] = [
-        Math.max(1, Math.round(tierCfg.affixRange[0] * qm.affix)),
-        Math.max(1, Math.round(tierCfg.affixRange[1] * qm.affix)),
-      ];
-
-      sets[key] = {
-        name: key,
-        quality,
-        slots,
-        setBonus,
-        affixCount: ti + 1, // T1=1, T2=2, ..., T7=7
-        affixRange,
-      };
+      setBonus[sbKey] = multiplied;
     }
-    // Backward compat: bare theme name → white quality
-    const whiteKey = `${theme}·白色`;
-    if (sets[whiteKey]) {
-      sets[theme] = { ...sets[whiteKey], name: theme };
-    }
+
+    // Apply quality multiplier to affix range
+    const affixRange: [number, number] = [
+      Math.max(1, Math.round(tierCfg.affixRange[0] * qm.affix)),
+      Math.max(1, Math.round(tierCfg.affixRange[1] * qm.affix)),
+    ];
+
+    sets[theme] = {
+      name: theme,
+      quality,
+      slots,
+      setBonus,
+      affixCount: ti + 1,
+      affixRange,
+    };
   }
   return sets;
 }
@@ -1031,7 +1023,7 @@ export const PILL_CONFIG: Record<string, {
   '玄清丹': { name: '玄清丹', type: '即时', description: '获得升至下一级所需经验的60%', effect: { expToNext: 0.6 } },
   '金鼎丹': { name: '金鼎丹', type: '持续', description: '战斗中获得护盾，护盾值为最大气血的20%', effect: { shieldBattlePct: 0.20 }, duration: 3600 },
   '辟邪丹': { name: '辟邪丹', type: '持续', description: '开局损失30%当前气血，增加20%普攻伤害', effect: { battleHpCostPct: 0.30, battleAtkBoostPct: 0.20 }, duration: 3600 },
-  '体力丹': { name: '体力丹', type: '即时', description: '恢复50体力', effect: { staminaGain: 50 } },
+  '体力丹': { name: '体力丹', type: '即时', description: '恢复10体力', effect: { staminaGain: 10 } },
   '混元丹': { name: '混元丹', type: '即时', description: '永久提升10%最大气血', effect: { maxHpPermanentPct: 0.10 } },
   '涅槃丹': { name: '涅槃丹', type: '持续', description: '战斗中被击败时以100%气血复活（每场限一次）', effect: { reviveFullPct: 1.0, reviveOnce: 1 }, duration: 3600 },
   '鸿蒙丹': { name: '鸿蒙丹', type: '持续', description: '战斗中获得25%全属性加成', effect: { allStatsBoostPct: 0.25 }, duration: 3600 },

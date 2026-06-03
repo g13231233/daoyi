@@ -260,16 +260,17 @@ export class CheckinService {
       }
 
       case 'equipment': {
-        // Generate the colored wooden sword (T1 粗布套装, colored quality)
-        const setName = `粗布套装·${reward.quality || '彩色'}`;
-        const setConfig = EQUIPMENT_SETS[setName];
+        // Equipment quality is fixed by tier; day 1 = T1 粗布套装 (白色)
+        const themeName = '粗布套装';
+        const setConfig = EQUIPMENT_SETS[themeName];
         if (!setConfig) {
-          throw new AppError(9601, `装备配置缺失: ${setName}`);
+          throw new AppError(9601, `装备配置缺失: ${themeName}`);
         }
+        const quality = setConfig.quality; // tier's fixed quality
 
         const slotKey = '武器';
         const slotIndex = 0;
-        const baseSetName = stripSetQuality(setConfig.name);
+        const baseSetName = themeName;
 
         const baseAttr = { ...setConfig.slots[slotKey] };
 
@@ -295,7 +296,7 @@ export class CheckinService {
           characterId,
           equipSlot: slotIndex,
           slotName: slotKey,
-          quality: reward.quality || '彩色',
+          quality,
           setName: setConfig.name,
           baseAttr,
           affixes,

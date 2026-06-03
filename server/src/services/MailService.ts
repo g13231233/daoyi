@@ -3,7 +3,7 @@ import { Character, Mail, Skill, Equipment } from '../models';
 import { AppError } from '../middleware';
 import { notificationService } from './NotificationService';
 import { bagService } from './BagService';
-import { ALL_SKILLS, FARM_HERBS, ENCHANT_MATERIAL_MAP } from '../types/game';
+import { ALL_SKILLS, SKILL_ID_MAP, FARM_HERBS, ENCHANT_MATERIAL_MAP } from '../types/game';
 
 const HERB_NAMES = new Set(FARM_HERBS.map(h => h.name));
 
@@ -141,7 +141,7 @@ export class MailService {
 
         const matchedName = skillNames.find(k => baseName === k || baseName.endsWith(k));
         if (matchedName) {
-          const skillId = skillNames.indexOf(matchedName) + 1;
+          const skillId = SKILL_ID_MAP[matchedName] || skillNames.indexOf(matchedName) + 1;
           let skill = await Skill.findOne({
             characterId,
             skillId,
@@ -264,7 +264,7 @@ export class MailService {
 
           const matchedName = skillNames.find(k => baseName === k || baseName.endsWith(k));
           if (matchedName) {
-            const skillId = skillNames.indexOf(matchedName) + 1;
+            const skillId = SKILL_ID_MAP[matchedName] || skillNames.indexOf(matchedName) + 1;
             skillUpdates.push(
               Skill.findOneAndUpdate(
                 { characterId, skillId, rarity: attachment.quality },

@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import { Character, Attribute, Equipment, Skill, SkillScheme } from '../models';
 import { IAttribute } from '../models/Attribute';
-import { EQUIPMENT_SETS, MONSTER_CONFIG, ALL_SKILLS, PASSIVE_SKILLS, SKILL_TREE_BRANCHES, SKILL_TREE_EFFECTS } from '../types/game';
+import { EQUIPMENT_SETS, MONSTER_CONFIG, ALL_SKILLS, PASSIVE_SKILLS, SKILL_TREE_BRANCHES, SKILL_TREE_EFFECTS, stripSetQuality } from '../types/game';
 import { titleService } from './TitleService';
 
 export class AttributeService {
@@ -264,8 +264,9 @@ export class AttributeService {
         (attrs.equipment as any).allStats = 0;
       }
 
-      // Count set pieces
-      setCounts[item.setName] = (setCounts[item.setName] || 0) + 1;
+      // Count set pieces (normalize name for backward compat)
+      const normName = stripSetQuality(item.setName) || item.setName;
+      setCounts[normName] = (setCounts[normName] || 0) + 1;
     }
 
     // Apply set bonuses (cumulative: 2p → 2p bonus, 4p → 2p+4p, 6p → 2p+4p+6p)
@@ -519,7 +520,8 @@ export class AttributeService {
     const setCounts: Record<string, number> = {};
 
     for (const item of equippedItems) {
-      setCounts[item.setName] = (setCounts[item.setName] || 0) + 1;
+      const normName = stripSetQuality(item.setName) || item.setName;
+      setCounts[normName] = (setCounts[normName] || 0) + 1;
     }
 
     const result: Array<{ setName: string; count: number; bonuses: Record<string, { desc: string; unlocked: boolean }> }> = [];

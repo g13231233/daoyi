@@ -39,16 +39,30 @@ const DAILY_MISSIONS = [
   { id: 9, name: '斩仙试炼', desc: '挑战斩仙台 1 次', target: 1, contribution: 15, sectExp: 180 },
 ];
 
+const CHINA_TZ_OFFSET = 8 * 60 * 60 * 1000;
+
 function todayStr(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const now = Date.now();
+  const china = new Date(now + CHINA_TZ_OFFSET);
+  const y = china.getUTCFullYear();
+  const m = String(china.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(china.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
 function weekStr(): string {
-  const d = new Date();
-  const start = new Date(d);
-  start.setDate(d.getDate() - d.getDay() + 1);
-  return `${start.getFullYear()}-W${String(Math.ceil((start.getTime() - new Date(start.getFullYear(), 0, 1).getTime()) / 604800000)).padStart(2, '0')}`;
+  const now = Date.now();
+  const chinaMs = now + CHINA_TZ_OFFSET;
+  const chinaDate = new Date(chinaMs);
+  const dow = chinaDate.getUTCDay();
+  // 计算本周一（UTC+8）
+  const monOffset = (dow === 0 ? 6 : dow - 1) * 86400000;
+  const mondayMs = chinaMs - monOffset;
+  const monday = new Date(mondayMs);
+  const y = monday.getUTCFullYear();
+  const jan1 = new Date(Date.UTC(y, 0, 1));
+  const weekNum = Math.ceil((mondayMs - jan1.getTime()) / (7 * 86400000) + 0.01);
+  return `${y}-W${String(Math.max(1, weekNum)).padStart(2, '0')}`;
 }
 
 /** 每日从任务池中随机选5个，结果基于角色ID和日期确定（同角色同天结果一致） */

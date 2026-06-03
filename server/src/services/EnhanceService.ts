@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { Equipment, Character } from '../models';
 import { attributeService } from './AttributeService';
 import { sectService } from './SectService';
+import { questService } from './QuestService';
 import { AppError } from '../middleware';
 
 export class EnhanceService {
@@ -58,6 +59,9 @@ export class EnhanceService {
     if (character.sectId) {
       sectService.updateMissionProgress(characterId, 'daily', 5, 1).catch(() => {});
     }
+
+    // 每周任务：强化达人
+    questService.reportProgress(characterId.toString(), 'weekly_enhance', 1).catch(() => {});
 
     return {
       enhanced: true,

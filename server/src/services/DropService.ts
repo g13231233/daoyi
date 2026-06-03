@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { MAP_CONFIG, MONSTER_CONFIG, EQUIPMENT_SETS, EQUIPMENT_PIECE_NAMES, EQUIPMENT_QUALITIES, EQUIPMENT_ATTR_VARIANCE, MAP_SET_THEME, stripSetQuality, ALL_SKILLS, SKILL_ID_MAP, ENCHANT_MATERIALS } from '../types/game';
+import { MAP_CONFIG, MONSTER_CONFIG, EQUIPMENT_SETS, EQUIPMENT_PIECE_NAMES, EQUIPMENT_ATTR_VARIANCE, MAP_SET_THEME, ALL_SKILLS, SKILL_ID_MAP, ENCHANT_MATERIALS } from '../types/game';
 import { Equipment, Character, Skill } from '../models';
 import { weightedRandom, rollChance, randomInt, randomAffixValue } from '../utils';
 
@@ -49,16 +49,15 @@ export class DropService {
 
     const items: any[] = [];
 
-    // Solo 凡间: equipment/herbs capped to white-blue, skills white-only
-    const soloEquipQuality: Record<string, number> = { '白色': 0.60, '绿色': 0.30, '蓝色': 0.10 };
+    // Solo 凡间: herbs/skills capped to white-blue, skills white-only
+    const soloHerbQuality: Record<string, number> = { '白色': 0.60, '绿色': 0.30, '蓝色': 0.10 };
     const soloSkillQuality: Record<string, number> = { '白色': 1.0 };
-    const effectiveQualityRatio = isSoloMortal ? soloEquipQuality : mapConfig.qualityRatio;
-    const effectiveHerbRatio = isSoloMortal ? soloEquipQuality : mapConfig.herbQualityRatio;
+    const effectiveHerbRatio = isSoloMortal ? soloHerbQuality : mapConfig.herbQualityRatio;
     const effectiveSkillRatio = isSoloMortal ? soloSkillQuality : mapConfig.skillQualityRatio;
 
-    // Cloned mapConfig with overridden quality for generateEquipmentDrop
+    // Cloned mapConfig with overridden ratios for generateEquipmentDrop
     const effectiveMapConfig = isSoloMortal
-      ? { ...mapConfig, qualityRatio: effectiveQualityRatio, herbQualityRatio: effectiveHerbRatio, skillQualityRatio: effectiveSkillRatio }
+      ? { ...mapConfig, herbQualityRatio: effectiveHerbRatio, skillQualityRatio: effectiveSkillRatio }
       : mapConfig;
 
     for (const monster of monsters) {
@@ -209,13 +208,15 @@ export class DropService {
   }
 
   /**
-   * Generate an equipment drop
+   * Generate an equipment drop.
+   * Quality is determined by the map's fixed tier (T1=白色 … T7=彩色).
    */
   async generateEquipmentDrop(characterId: mongoose.Types.ObjectId, mapConfig: any) {
-    const quality = this.rollQuality(mapConfig.qualityRatio);
-
-    const setConfig = EQUIPMENT_SETS[this.getSetNameForQuality(quality, mapConfig)];
+    const theme = MAP_SET_THEME[mapConfig.id] || '粗布套装';
+    const setConfig = EQUIPMENT_SETS[theme];
     if (!setConfig) return null;
+
+    const quality = setConfig.quality; // fixed quality for this tier
 
     const slots = Object.keys(setConfig.slots);
     const slotKey = slots[randomInt(0, slots.length - 1)];
@@ -228,7 +229,7 @@ export class DropService {
     const slotIndex = ['武器', '头部', '胸部', '手部', '腿部', '脚部', '法器', '披风'].indexOf(slotKey);
 
     // Use canonical piece name from EQUIPMENT_PIECE_NAMES (e.g. "木剑" not "粗布武器")
-    const baseSetName = stripSetQuality(setConfig.name);
+    const baseSetName = theme;
     const pieceName = EQUIPMENT_PIECE_NAMES[baseSetName]?.[slotKey]
       || `${baseSetName.replace('套装', '')}${slotName}`;
 
@@ -277,12 +278,6 @@ export class DropService {
 
   private rollQuality(ratioMap: Record<string, number>): string {
     return weightedRandom(ratioMap);
-  }
-
-  private getSetNameForQuality(quality: string, mapConfig: any): string {
-    // Each equipment-dropping map is fixed to one set theme
-    const theme = MAP_SET_THEME[mapConfig.id] || '粗布套装';
-    return `${theme}·${quality}`;
   }
 
   /**

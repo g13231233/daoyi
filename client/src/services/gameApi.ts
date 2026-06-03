@@ -235,23 +235,6 @@ export async function drawPill(paid: boolean = false) {
   return http.post('/game/shop/draw/pill', { paid })
 }
 
-// Battle
-export async function startBattle(mapId: number) {
-  return http.post('/game/battle/start', { mapId })
-}
-
-export async function battleTick(player: any, monsters: any[], skills: any[], skillIndex?: number) {
-  return http.post('/game/battle/tick', { player, monsters, skills, skillIndex })
-}
-
-export async function battleUseSkill(skillIndex: number, player: any, monsters: any[], skills: any[]) {
-  return http.post('/game/battle/skill', { skillIndex, player, monsters, skills })
-}
-
-export async function finishBattle(mapId: number, victory: boolean, extraExpPct = 0, currentHp?: number) {
-  return http.post('/game/battle/finish', { mapId, victory, extraExpPct, currentHp })
-}
-
 // Cave
 export async function getAttributes() {
   // Using character info for attributes

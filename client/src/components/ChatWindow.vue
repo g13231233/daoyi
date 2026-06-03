@@ -138,7 +138,7 @@ function sendMessage() {
   scrollToBottom()
 
   // Record for dedup against server echo
-  lastSentMsg.from = from
+  lastSentMsg.from = optimisticMsg.from
   lastSentMsg.content = text
   lastSentMsg.time = Date.now()
 

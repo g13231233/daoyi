@@ -1,4 +1,4 @@
-import { Server as SocketIOServer } from 'socket.io';
+import { Server as SocketIOServer, Socket } from 'socket.io';
 import { Server as HTTPServer } from 'http';
 import { verifyToken } from '../utils/jwt';
 import { getRedis } from '../config/redis';
@@ -9,6 +9,63 @@ import { teamHandler } from './teamHandler';
 import { TITLE_CONFIG_MAP } from '../data/titles';
 
 let io: SocketIOServer;
+
+// In-memory user socket tracking, keyed by userId → socket[]
+// Used for force-disconnecting old sessions on multi-device login
+const userSocketMap = new Map<string, Socket[]>();
+
+/**
+ * Get all currently connected sockets for a user from in-memory map.
+ */
+function getUserSockets(userId: string): Socket[] {
+  return userSocketMap.get(userId) || [];
+}
+
+/**
+ * Register a socket for a user. If any existing socket has a lower tokenVersion,
+ * emit force_logout and disconnect it (multi-device login detection).
+ */
+function registerUserSocket(userId: string, newSocket: Socket): void {
+  const newTokenVersion = (newSocket as any).user?.tokenVersion ?? 0;
+  const existing = userSocketMap.get(userId) || [];
+
+  // Check for stale sessions (lower tokenVersion = old login)
+  const remaining: Socket[] = [];
+  for (const sock of existing) {
+    if (sock.id === newSocket.id) {
+      remaining.push(sock);
+      continue;
+    }
+    const oldTokenVersion = (sock as any).user?.tokenVersion ?? 0;
+    if (newTokenVersion > oldTokenVersion) {
+      console.log(`[Socket] Force logout old socket ${sock.id} for user ${userId} (tokenVersion: ${oldTokenVersion} → ${newTokenVersion})`);
+      // Emit BEFORE disconnect so the event is flushed
+      sock.emit('force_logout', { message: '您的账号已在其他设备登录' });
+      sock.disconnect(true);
+      // Don't add to remaining
+    } else {
+      remaining.push(sock);
+    }
+  }
+
+  // Add new socket
+  remaining.push(newSocket);
+  userSocketMap.set(userId, remaining);
+}
+
+/**
+ * Unregister a disconnected socket from the in-memory map.
+ */
+function unregisterUserSocket(userId: string, socketId: string): void {
+  const existing = userSocketMap.get(userId);
+  if (!existing) return;
+  const remaining = existing.filter(s => s.id !== socketId);
+  if (remaining.length === 0) {
+    userSocketMap.delete(userId);
+  } else {
+    userSocketMap.set(userId, remaining);
+  }
+}
 
 export function initSocket(httpServer: HTTPServer) {
   // 服务端重启时清理 Redis 残留在线状态，避免旧 socket 数据未正确清理
@@ -64,6 +121,9 @@ export function initSocket(httpServer: HTTPServer) {
     const user = (socket as any).user;
     console.log(`[Socket] User connected: ${user.username}`);
 
+    // Register with in-memory tracker — kicks stale sessions if tokenVersion increased
+    registerUserSocket(user.userId, socket);
+
     // Initialize handlers FIRST so they're ready for any incoming events
     chatHandler(io, socket);
     arenaHandler(io, socket);
@@ -88,7 +148,7 @@ export function initSocket(httpServer: HTTPServer) {
       (socket as any).characterName = user.username;
     }
 
-    // Track online users in Redis (supports multiple sockets per user)
+    // Track online users in Redis
     const redis = getRedis();
     await redis.sadd('online:users', user.userId);
     await redis.sadd(`user:${user.userId}:sockets`, socket.id);
@@ -100,6 +160,8 @@ export function initSocket(httpServer: HTTPServer) {
     // Handle disconnect
     socket.on('disconnect', async () => {
       console.log(`[Socket] User disconnected: ${user.username}`);
+      // Remove from in-memory tracker
+      unregisterUserSocket(user.userId, socket.id);
       try {
         await redis.srem(`user:${user.userId}:sockets`, socket.id);
         const remainingSockets = await redis.scard(`user:${user.userId}:sockets`);

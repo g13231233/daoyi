@@ -199,7 +199,7 @@ docker-compose up -d              # MongoDB 7 + Redis 7 + Server + Nginx
 | 装备品质（7 阶） | `server/src/types/game.ts`（EQUIPMENT_QUALITIES） | `client/src/utils/constants.ts`（EQUIPMENT_QUALITIES） | 颜色、名称一致 |
 | 装备部位（8 个） | `server/src/types/game.ts`（EQUIPMENT_SLOTS） | `client/src/utils/constants.ts`（EQUIPMENT_SLOTS） | 顺序、名称一致 |
 | 地图名称 | `server/src/types/game.ts`（MAP_CONFIG.name） | `client/src/utils/constants.ts`（MAP_NAMES） | 名称、id 对应 |
-| 装备套装（49 组合） | `server/src/types/game.ts`（EQUIPMENT_SETS） | 客户端无（setName 来自 API） | 服务端独有 |
+| 装备套装（7 套，每主题固定品质 T1=白→T7=彩） | `server/src/types/game.ts`（EQUIPMENT_SETS） | 客户端无（setName 来自 API） | 服务端独有 |
 | 套装主题名（T1-T7） | `server/src/types/game.ts`（SET_THEMES） | `client/src/utils/constants.ts`（SET_THEMES）+ `client/src/views/MapView.vue`（PIECE_NAMES） | 顺序、名称完全一致 |
 | 丹药配置（含忘尘丹） | `server/src/types/game.ts`（PILL_CONFIG） | `client/src/utils/constants.ts`（PILL_QUALITIES） | 名称对应 |
 | 技能树配置 | `server/src/types/game.ts`（SKILL_TREE_EFFECTS） | `client/src/utils/constants.ts`（SKILL_TREE_BRANCHES） | 每级效果数值一致 |
@@ -224,7 +224,7 @@ docker-compose up -d              # MongoDB 7 + Redis 7 + Server + Nginx
 | 装备部位（8 个） | `server/src/types/game.ts` + `client/src/utils/constants.ts` |
 | 地图配置（12 个） | `server/src/types/game.ts` |
 | 怪物配置（72 个） | `server/src/types/game.ts` |
-| 装备套装（49 组合：7 主题 × 7 品质） | `server/src/types/game.ts`（EQUIPMENT_SETS 由 buildEquipmentSets 生成） |
+| 装备套装（7 套，每主题固定品质 T1=白→T7=彩） | `server/src/types/game.ts`（EQUIPMENT_SETS 由 buildEquipmentSets 生成） |
 | 套装主题（7 个，T1-T7 索引） | `server/src/types/game.ts`（SET_THEMES）+ `client/src/utils/constants.ts`（SET_THEMES） |
 | 主动技能（6 个） | `server/src/types/game.ts` |
 | 被动技能（14 个） | `server/src/types/game.ts` |
@@ -239,3 +239,17 @@ docker-compose up -d              # MongoDB 7 + Redis 7 + Server + Nginx
 | 称号配置 | `server/src/data/titles.ts` |
 | 导航项 | `client/src/utils/constants.ts`（NAV_ITEMS） |
 | 服务器游戏常量 | `server/src/config/index.ts` |
+
+## 部署
+
+| 项目 | 信息 |
+|---|---|
+| 生产服务器 | `8.160.167.128` |
+| SSH 密钥 | `~/.ssh/daoyi_deploy`（位于本地开发机） |
+| 登录用户 | `root` |
+| 项目路径 | `/opt/daoyi/` |
+| 部署方式 | Docker Compose（`/opt/daoyi/docker-compose.yml`） |
+| Nginx 静态文件 | 本地 `client/dist/` → SCP → 服务器 `/opt/daoyi/client/dist/`（Nginx bind mount 自动生效） |
+| 前端部署命令 | `cd client && npm run build && scp -i ~/.ssh/daoyi_deploy -r client/dist/index.html root@8.160.167.128:/opt/daoyi/client/dist/ && scp -i ~/.ssh/daoyi_deploy -r client/dist/assets/ root@8.160.167.128:/opt/daoyi/client/dist/` |
+| 后端部署命令 | `cd server && npm run build && scp -i ~/.ssh/daoyi_deploy -r server/src server/package.json server/package-lock.json server/tsconfig.json root@8.160.167.128:/opt/daoyi/server/ && ssh -i ~/.ssh/daoyi_deploy root@8.160.167.128 "cd /opt/daoyi && docker compose build server && docker compose up -d server"` |
+| 容器 | daoyi-server-1 / daoyi-nginx-1 / daoyi-redis-1 / daoyi-mongodb-1 |

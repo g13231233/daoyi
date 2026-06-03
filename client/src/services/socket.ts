@@ -12,6 +12,7 @@ export function connectSocket(token: string): Socket {
     socket.off('connect')
     socket.off('disconnect')
     socket.off('connect_error')
+    socket.off('force_logout')
     socket.disconnect()
   }
 
@@ -30,11 +31,32 @@ export function connectSocket(token: string): Socket {
     console.log('[Socket] Disconnected:', reason)
   })
 
+  /** Handle forced logout from server (another device logged in) */
+  socket.on('force_logout', (data) => {
+    console.warn('[Socket] Forced logout:', data?.message)
+    forceLogout()
+  })
+
   socket.on('connect_error', (error) => {
     console.warn('[Socket] Connection error:', error.message)
+    if (error.message === '账号已在其他设备登录') {
+      forceLogout()
+    }
   })
 
   return socket
+}
+
+/** Clear auth state, notify user, and redirect to login */
+function forceLogout() {
+  localStorage.removeItem('token')
+  localStorage.removeItem('userId')
+  localStorage.removeItem('hasCharacter')
+  localStorage.removeItem('characterName')
+  localStorage.removeItem('characterId')
+  // 弹出提示让用户知晓，然后强制重定向
+  alert('您的账号已在其他设备登录，即将返回登录界面')
+  window.location.href = '/login'
 }
 
 export function disconnectSocket() {
