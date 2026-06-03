@@ -13,6 +13,21 @@ import { ALL_SKILLS, SKILL_ID_MAP, EQUIPMENT_SETS, EQUIPMENT_PIECE_NAMES, stripS
 import { randomInt, randomAffixValue } from '../utils';
 
 const ALL_SKILL_NAMES = Object.keys(ALL_SKILLS);
+// China timezone offset (UTC+8) in milliseconds
+const CHINA_TZ_OFFSET = 8 * 60 * 60 * 1000;
+
+function getChinaDate(): { dateStr: string; day: number; month: string } {
+  const now = new Date();
+  const china = new Date(now.getTime() + CHINA_TZ_OFFSET);
+  const y = china.getUTCFullYear();
+  const m = String(china.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(china.getUTCDate()).padStart(2, '0');
+  return {
+    dateStr: `${y}-${m}-${d}`,
+    day: china.getUTCDate(),
+    month: `${y}-${m}`,
+  };
+}
 
 export class CheckinService {
   /**
@@ -42,7 +57,7 @@ export class CheckinService {
       };
     }
 
-    const today = new Date().toISOString().split('T')[0];
+    const { dateStr: today } = getChinaDate();
     const signedToday = record.lastSignInDate === today;
 
     return {
@@ -62,9 +77,10 @@ export class CheckinService {
    */
   async sign(characterId: mongoose.Types.ObjectId) {
     const month = this.getCurrentMonth();
-    const today = new Date().toISOString().split('T')[0];
-    const todayDay = new Date().getDate();
-    const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+    const { dateStr: today, day: todayDay } = getChinaDate();
+    const yesterdayTs = Date.now() + CHINA_TZ_OFFSET - 86400000;
+    const yesterdayDate = new Date(yesterdayTs);
+    const yesterday = `${yesterdayDate.getUTCFullYear()}-${String(yesterdayDate.getUTCMonth() + 1).padStart(2, '0')}-${String(yesterdayDate.getUTCDate()).padStart(2, '0')}`;
 
     if (todayDay > CHECKIN_TOTAL_DAYS) {
       throw new AppError(9601, '本月签到已结束，下月再来');
@@ -140,7 +156,7 @@ export class CheckinService {
    */
   async makeup(characterId: mongoose.Types.ObjectId, day: number) {
     const month = this.getCurrentMonth();
-    const todayDay = new Date().getDate();
+    const { day: todayDay } = getChinaDate();
 
     if (day >= todayDay) {
       throw new AppError(9602, '只能补签过去的日期');
@@ -308,8 +324,8 @@ export class CheckinService {
   }
 
   private getCurrentMonth(): string {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const { month } = getChinaDate();
+    return month;
   }
 }
 

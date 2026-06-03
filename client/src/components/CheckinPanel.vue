@@ -27,7 +27,8 @@ const makeupLeft = computed(() => {
   return MAX_MAKEUP_PER_MONTH - status.value.makeupCount
 })
 
-const todayNum = new Date().getDate()
+// 基于东八区（中国时区）计算当天日期
+const todayNum = new Date(Date.now() + 8 * 60 * 60 * 1000).getUTCDate()
 
 async function loadStatus() {
   loading.value = true
