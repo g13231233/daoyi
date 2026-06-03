@@ -30,11 +30,12 @@ export class AuthService {
       password: hashedPassword,
       uid,
       contact,
+      tokenVersion: 0,
     });
     await user.save();
 
     // Generate token
-    const token = signToken({ userId: user._id.toString(), username: user.username, role: user.role });
+    const token = signToken({ userId: user._id.toString(), username: user.username, role: user.role, tokenVersion: 0 });
 
     return {
       token,
@@ -78,12 +79,14 @@ export class AuthService {
       user.uid = await this.getNextUid();
     }
 
+    // Increment tokenVersion to invalidate previous sessions
+    user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     await user.save();
 
     // Check if character exists
     const character = await Character.findOne({ userId: user._id });
 
-    const token = signToken({ userId: user._id.toString(), username: user.username, role: user.role });
+    const token = signToken({ userId: user._id.toString(), username: user.username, role: user.role, tokenVersion: user.tokenVersion });
 
     return {
       token,

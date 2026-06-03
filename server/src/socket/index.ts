@@ -2,7 +2,7 @@ import { Server as SocketIOServer } from 'socket.io';
 import { Server as HTTPServer } from 'http';
 import { verifyToken } from '../utils/jwt';
 import { getRedis } from '../config/redis';
-import { Character } from '../models';
+import { Character, User } from '../models';
 import { chatHandler } from './chatHandler';
 import { arenaHandler } from './arenaHandler';
 import { teamHandler } from './teamHandler';
@@ -35,13 +35,24 @@ export function initSocket(httpServer: HTTPServer) {
   });
 
   // Auth middleware
-  io.use((socket, next) => {
+  io.use(async (socket, next) => {
     const token = socket.handshake.auth?.token;
     if (!token) {
       return next(new Error('Authentication required'));
     }
     try {
       const decoded = verifyToken(token);
+
+      // Verify tokenVersion for single-device login enforcement
+      if (decoded.tokenVersion !== undefined) {
+        const user = await User.findById(decoded.userId).select('tokenVersion isBanned');
+        if (!user) return next(new Error('用户不存在'));
+        if (user.isBanned) return next(new Error('账号已被封禁'));
+        if ((user.tokenVersion ?? 0) !== decoded.tokenVersion) {
+          return next(new Error('账号已在其他设备登录'));
+        }
+      }
+
       (socket as any).user = decoded;
       next();
     } catch (err) {

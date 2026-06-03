@@ -5,6 +5,7 @@ export interface IUser extends Document {
   password: string;
   uid?: number;
   role: 'user' | 'admin';
+  tokenVersion: number;
   loginAttempts: number;
   lockedUntil: Date | null;
   contact: string;
@@ -39,6 +40,10 @@ const UserSchema = new Schema<IUser>(
       type: String,
       enum: ['user', 'admin'],
       default: 'user',
+    },
+    tokenVersion: {
+      type: Number,
+      default: 0,
     },
     loginAttempts: {
       type: Number,
