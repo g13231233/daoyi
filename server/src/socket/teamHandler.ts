@@ -59,14 +59,18 @@ export function teamHandler(io: SocketIOServer, socket: Socket) {
         teamId: data.teamId,
       };
 
-      // Store in Redis
-      const redis = getRedis();
-      await redis.lpush(CHAT_HISTORY_KEY, JSON.stringify(chatMessage));
-      await redis.ltrim(CHAT_HISTORY_KEY, 0, 99);
-      await redis.expire(CHAT_HISTORY_KEY, 600);
-
-      // Broadcast to all
+      // Broadcast first (critical path, no await)
       io.emit('chat:message', chatMessage);
+
+      // Then persist to Redis (non-critical, best-effort)
+      try {
+        const redis = getRedis();
+        await redis.lpush(CHAT_HISTORY_KEY, JSON.stringify(chatMessage));
+        await redis.ltrim(CHAT_HISTORY_KEY, 0, 99);
+        await redis.expire(CHAT_HISTORY_KEY, 600);
+      } catch (redisError) {
+        console.error('[Team] Failed to persist recruit message to Redis:', redisError);
+      }
     } catch (error: any) {
       socket.emit('error', { code: 8000, message: error.message });
     }

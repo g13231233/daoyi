@@ -85,8 +85,8 @@ export function chatHandler(io: SocketIOServer, socket: Socket) {
     await redis.ltrim(key, 0, 99);
     await redis.expire(key, 600); // 10 minutes
 
-    // Broadcast to all connected clients except sender
-    socket.broadcast.emit('chat:message', chatMessage);
+    // Broadcast to all connected clients including sender (sender always receives echo)
+    io.emit('chat:message', chatMessage);
   });
 
   // Handle channel switch request

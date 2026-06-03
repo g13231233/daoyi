@@ -44,7 +44,8 @@ function onPageAfterLeave() {
 
 function handleGameUpdate() {
   localStorage.setItem(VERSION_KEY, String(currentVersion.value))
-  window.location.reload()
+  showUpdateModal.value = false
+  useUiStore().showToast('版本已更新，部分功能可能需要刷新页面后生效', 'info')
 }
 
 async function checkVersion() {

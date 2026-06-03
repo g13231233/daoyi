@@ -903,8 +903,13 @@ async function loadMaps() {
 
 async function handleRecruit() {
   if (!currentTeam.value) return
+  const socket = getSocket()
+  if (!socket) {
+    ui.showToast('网络连接异常，无法发送招募', 'error')
+    return
+  }
   const mapCfg = maps.value.find(m => m.id === currentTeam.value.mapId)
-  getSocket()?.emit('team:recruit', { teamId: currentTeam.value.teamId, mapName: mapCfg?.name || `地图${currentTeam.value.mapId}` })
+  socket.emit('team:recruit', { teamId: currentTeam.value.teamId, mapName: mapCfg?.name || `地图${currentTeam.value.mapId}` })
   ui.showToast('招募信息已发送到世界频道','success')
 }
 

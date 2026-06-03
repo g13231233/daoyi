@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useUiStore } from '../stores/ui'
+import { useAuthStore } from '../stores/auth'
+import { useCharacterStore } from '../stores/character'
 import { getSocket, ChatSegment, ChatMessage } from '../services/socket'
 import { getCharacterPublicInfo, joinTeam } from '../services/gameApi'
 import { QUALITY_HEX, TITLE_COLORS, titleTextStyle } from '../utils/constants'
@@ -16,6 +18,9 @@ const showPlayerPopup = ref(false)
 const playerPopupInfo = ref<{ name: string; realm: string; realmLevel: number } | null>(null)
 const playerPopupLoading = ref(false)
 
+// Track last sent message for dedup against server echo
+const lastSentMsg = { from: '', content: '', time: 0 }
+
 const lastMessage = computed(() => {
   if (messages.value.length === 0) return null
   return messages.value[messages.value.length - 1]
@@ -24,22 +29,9 @@ const lastMessage = computed(() => {
 onMounted(() => {
   const socket = getSocket()
   if (socket) {
-    socket.on('chat:message', (msg: ChatMessage) => {
-      messages.value.push(msg)
-      scrollToBottom()
-    })
-    socket.on('chat:history', (data: { channel: string; messages: ChatMessage[] }) => {
-      for (const msg of data.messages) {
-        const exists = messages.value.some(
-          m => m.time === msg.time && m.from === msg.from && m.content === msg.content
-        )
-        if (!exists) {
-          messages.value.push(msg)
-        }
-      }
-      messages.value.sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime())
-      scrollToBottom()
-    })
+    socket.on('chat:message', onChatMessage)
+    socket.on('chat:history', onChatHistory)
+    socket.on('connect', onSocketReconnect)
     socket.emit('chat:history', { channel: 'all' })
   }
 
@@ -50,11 +42,47 @@ onUnmounted(() => {
   messages.value = []
   const socket = getSocket()
   if (socket) {
-    socket.off('chat:message')
-    socket.off('chat:history')
+    socket.off('chat:message', onChatMessage)
+    socket.off('chat:history', onChatHistory)
+    socket.off('connect', onSocketReconnect)
   }
   window.removeEventListener('beforeunload', beforeUnloadHandler)
 })
+
+function onSocketReconnect() {
+  const socket = getSocket()
+  if (socket) {
+    socket.emit('chat:history', { channel: 'all' })
+  }
+}
+
+function onChatMessage(msg: ChatMessage) {
+  // Dedup: skip server echo of our own optimistic update
+  if (
+    msg.from === lastSentMsg.from &&
+    msg.content === lastSentMsg.content &&
+    Date.now() - lastSentMsg.time < 3000 &&
+    lastSentMsg.time > 0
+  ) {
+    lastSentMsg.time = 0
+    return
+  }
+  messages.value.push(msg)
+  scrollToBottom()
+}
+
+function onChatHistory(data: { channel: string; messages: ChatMessage[] }) {
+  for (const msg of data.messages) {
+    const exists = messages.value.some(
+      m => m.time === msg.time && m.from === msg.from && m.content === msg.content
+    )
+    if (!exists) {
+      messages.value.push(msg)
+    }
+  }
+  messages.value.sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime())
+  scrollToBottom()
+}
 
 function beforeUnloadHandler() {
   messages.value = []
@@ -91,11 +119,32 @@ function scrollToBottom() {
 }
 
 function sendMessage() {
-  if (!inputMessage.value.trim()) return
+  const text = inputMessage.value.trim()
+  if (!text) return
+
+  // 乐观更新：立即显示消息到本地列表，不等服务器回声
+  const authStore = useAuthStore()
+  const charStore = useCharacterStore()
+  const optimisticMsg: ChatMessage = {
+    channel: 'world',
+    from: charStore.character?.name || authStore.characterName || '未知',
+    characterId: charStore.character?.characterId || null,
+    activeTitle: charStore.character?.activeTitle || null,
+    activeTitleName: charStore.character?.activeTitleName || null,
+    content: text,
+    time: new Date().toISOString(),
+  }
+  messages.value.push(optimisticMsg)
+  scrollToBottom()
+
+  // Record for dedup against server echo
+  lastSentMsg.from = from
+  lastSentMsg.content = text
+  lastSentMsg.time = Date.now()
+
   const socket = getSocket()
   if (socket) {
-    const channel = 'world'
-    socket.emit('chat:send', { channel, message: inputMessage.value })
+    socket.emit('chat:send', { channel: 'world', message: text })
   }
   inputMessage.value = ''
 }

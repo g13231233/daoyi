@@ -62,4 +62,6 @@ export type ChatMessage = {
   content: string
   time: string
   segments?: ChatSegment[]
+  isTeamRecruit?: boolean
+  teamId?: string
 }
