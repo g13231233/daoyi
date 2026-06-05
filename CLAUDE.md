@@ -249,11 +249,13 @@ docker-compose up -d              # MongoDB 7 + Redis 7 + Server + Nginx
 | 导航项 | `client/src/utils/constants.ts`（NAV_ITEMS） |
 | 服务器游戏常量 | `server/src/config/index.ts` |
 
-## 部署
+## 部署（已过期 — 服务器已到期）
+
+> ⚠️ 原生产服务器 `8.160.167.128`（daoyidle.com）已到期，以下信息仅作参考，待新服务器到位后更新。
 
 | 项目 | 信息 |
 |---|---|
-| 生产服务器 | `8.160.167.128` |
+| 原生产服务器 | `8.160.167.128`（已过期） |
 | SSH 密钥 | `~/.ssh/daoyi_deploy`（位于本地开发机） |
 | 登录用户 | `root` |
 | 项目路径 | `/opt/daoyi/` |
@@ -263,9 +265,9 @@ docker-compose up -d              # MongoDB 7 + Redis 7 + Server + Nginx
 | 后端部署命令 | `cd server && npm run build && scp -i ~/.ssh/daoyi_deploy -r server/src server/package.json server/package-lock.json server/tsconfig.json root@8.160.167.128:/opt/daoyi/server/ && ssh -i ~/.ssh/daoyi_deploy root@8.160.167.128 "cd /opt/daoyi && docker compose build server && docker compose up -d server"` |
 | 容器 | daoyi-server-1 / daoyi-nginx-1 / daoyi-redis-1 / daoyi-mongodb-1 |
 
-## 部署前检查清单
+## 部署前检查清单（已过期）
 
-每次部署前逐项确认：
+> ⚠️ 以下检查项对应原生产服务器，待新服务器到位后重新整理。
 
 - [ ] **前端构建** — `cd client && npm run build` 无报错
 - [ ] **后端类型检查** — `cd server && npx tsc --noEmit` 无报错
