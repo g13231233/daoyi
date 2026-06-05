@@ -24,6 +24,8 @@ import {
   ALCHEMY_FURNACE_CARBON_BASE_COST,
   ALCHEMY_FURNACE_CARBON_COST_INCREMENT,
   ALCHEMY_FURNACE_CARBON_MAX_COST,
+  ALCHEMY_FURNACE_JADE_THRESHOLD,
+  ALCHEMY_FURNACE_JADE_COST,
   ALCHEMY_EXP_REWARDS,
 } from '../types/game';
 
@@ -51,8 +53,10 @@ export class AlchemyService {
     const availableRecipes = this.getAvailableRecipes(alchemy.level);
     const expandCount = alchemy.furnaceCount - ALCHEMY_INITIAL_FURNACES;
     const canExpand = alchemy.furnaceCount < ALCHEMY_MAX_FURNACES;
-    const expandCost = this.getFurnaceCost(expandCount);
-    const expandCarbonCost = this.getFurnaceCarbonCost(expandCount);
+    const useJade = alchemy.furnaceCount >= ALCHEMY_FURNACE_JADE_THRESHOLD;
+    const expandCost = useJade ? 0 : this.getFurnaceCost(expandCount);
+    const expandCarbonCost = useJade ? 0 : this.getFurnaceCarbonCost(expandCount);
+    const expandJadeCost = useJade ? ALCHEMY_FURNACE_JADE_COST : 0;
 
     return {
       level: alchemy.level,
@@ -64,6 +68,7 @@ export class AlchemyService {
       canExpand,
       expandCost,
       expandCarbonCost,
+      expandJadeCost,
     };
   }
 
@@ -390,11 +395,37 @@ export class AlchemyService {
     }
 
     const expandCount = alchemy.furnaceCount - ALCHEMY_INITIAL_FURNACES;
-    const cost = this.getFurnaceCost(expandCount);
-    const carbonCost = this.getFurnaceCarbonCost(expandCount);
+    const useJade = alchemy.furnaceCount >= ALCHEMY_FURNACE_JADE_THRESHOLD;
 
     const character = await Character.findById(characterId);
     if (!character) throw new AppError(2004, '角色不存在');
+
+    if (useJade) {
+      const jadeCost = ALCHEMY_FURNACE_JADE_COST;
+      if ((character.jade || 0) < jadeCost) {
+        throw new AppError(9505, `仙玉不足，需要 ${jadeCost} 仙玉`);
+      }
+      character.jade = (character.jade || 0) - jadeCost;
+      await character.save();
+
+      const newIndex = alchemy.furnaceCount;
+      alchemy.furnaces.push({ index: newIndex, pillName: null, herbName: null, startedAt: null } as any);
+      alchemy.furnaceCount = newIndex + 1;
+
+      alchemy.markModified('furnaces');
+      await alchemy.save();
+
+      return {
+        furnaceCount: alchemy.furnaceCount,
+        jade: character.jade,
+        jadeCost,
+        expandType: 'jade' as const,
+      };
+    }
+
+    const cost = this.getFurnaceCost(expandCount);
+    const carbonCost = this.getFurnaceCarbonCost(expandCount);
+
     if (character.spiritStones < cost) {
       throw new AppError(9505, `灵石不足，需要 ${cost} 灵石`);
     }
@@ -419,6 +450,7 @@ export class AlchemyService {
       carbon: character.carbon,
       cost,
       carbonCost,
+      expandType: 'normal' as const,
     };
   }
 

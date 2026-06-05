@@ -19,6 +19,8 @@ import {
   FARM_EXPAND_CARBON_BASE_COST,
   FARM_EXPAND_CARBON_COST_INCREMENT,
   FARM_EXPAND_CARBON_MAX_COST,
+  FARM_EXPAND_JADE_THRESHOLD,
+  FARM_EXPAND_JADE_COST,
   FarmHerbConfig,
 } from '../types/game';
 
@@ -45,8 +47,10 @@ export class FarmService {
     const availableHerbs = this.getAvailableHerbs(farm.level);
     const expandCount = farm.plotCount - FARM_INITIAL_PLOTS;
     const canExpand = farm.plotCount < FARM_MAX_PLOTS;
-    const expandCost = this.getExpandCost(expandCount);
-    const expandCarbonCost = this.getExpandCarbonCost(expandCount);
+    const useJade = farm.plotCount >= FARM_EXPAND_JADE_THRESHOLD;
+    const expandCost = useJade ? 0 : this.getExpandCost(expandCount);
+    const expandCarbonCost = useJade ? 0 : this.getExpandCarbonCost(expandCount);
+    const expandJadeCost = useJade ? FARM_EXPAND_JADE_COST : 0;
 
     return {
       level: farm.level,
@@ -58,6 +62,7 @@ export class FarmService {
       canExpand,
       expandCost,
       expandCarbonCost,
+      expandJadeCost,
     };
   }
 
@@ -279,11 +284,39 @@ export class FarmService {
     }
 
     const expandCount = farm.plotCount - FARM_INITIAL_PLOTS;
-    const cost = this.getExpandCost(expandCount);
-    const carbonCost = this.getExpandCarbonCost(expandCount);
+    const useJade = farm.plotCount >= FARM_EXPAND_JADE_THRESHOLD;
 
     const character = await Character.findById(characterId);
     if (!character) throw new AppError(2004, '角色不存在');
+
+    if (useJade) {
+      const jadeCost = FARM_EXPAND_JADE_COST;
+      if ((character.jade || 0) < jadeCost) {
+        throw new AppError(9001, `仙玉不足，需要 ${jadeCost} 仙玉`);
+      }
+      character.jade = (character.jade || 0) - jadeCost;
+
+      await character.save();
+
+      // 新增地块
+      const newIndex = farm.plotCount;
+      farm.plots.push({ index: newIndex, herbId: null, plantedAt: null } as any);
+      farm.plotCount = newIndex + 1;
+
+      farm.markModified('plots');
+      await farm.save();
+
+      return {
+        plotCount: farm.plotCount,
+        jade: character.jade,
+        jadeCost,
+        expandType: 'jade' as const,
+      };
+    }
+
+    const cost = this.getExpandCost(expandCount);
+    const carbonCost = this.getExpandCarbonCost(expandCount);
+
     if (character.spiritStones < cost) {
       throw new AppError(9001, `灵石不足，需要 ${cost} 灵石`);
     }
@@ -309,6 +342,7 @@ export class FarmService {
       carbon: character.carbon,
       cost,
       carbonCost,
+      expandType: 'normal' as const,
     };
   }
 

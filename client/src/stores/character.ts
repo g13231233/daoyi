@@ -128,6 +128,10 @@ export const useCharacterStore = defineStore('character', () => {
           }
           // Sync cultivation state
           character.value.isCultivating = res.data.isCultivating ?? false
+          // Sync spiritStones for timely resource updates
+          if (res.data.spiritStones !== undefined) {
+            character.value.spiritStones = res.data.spiritStones
+          }
           // Sync skillPoints for red-dot notification
           if (res.data.skillPoints !== undefined) {
             character.value.skillPoints = res.data.skillPoints

@@ -119,18 +119,18 @@ export interface RewardItem {
 
 // Mapping of realm index to realm config
 export const REALM_CONFIG = [
-  { name: '练气', baseExp: 2000, breakthroughRate: 1.00, cultivationRate: 20, index: 0 },
-  { name: '筑基', baseExp: 5000, breakthroughRate: 0.90, cultivationRate: 28, index: 1 },
-  { name: '金丹', baseExp: 20000, breakthroughRate: 0.80, cultivationRate: 40, index: 2 },
-  { name: '元婴', baseExp: 60000, breakthroughRate: 0.70, cultivationRate: 55, index: 3 },
-  { name: '化神', baseExp: 200000, breakthroughRate: 0.60, cultivationRate: 75, index: 4 },
-  { name: '炼虚', baseExp: 600000, breakthroughRate: 0.50, cultivationRate: 100, index: 5 },
-  { name: '合体', baseExp: 1000000, breakthroughRate: 0.40, cultivationRate: 135, index: 6 },
-  { name: '大乘', baseExp: 2000000, breakthroughRate: 0.30, cultivationRate: 180, index: 7 },
-  { name: '渡劫', baseExp: 3500000, breakthroughRate: 0.30, cultivationRate: 240, index: 8 },
-  { name: '仙尊', baseExp: 5000000, breakthroughRate: 0.25, cultivationRate: 320, index: 9 },
-  { name: '圣尊', baseExp: 7500000, breakthroughRate: 0.20, cultivationRate: 420, index: 10 },
-  { name: '道尊', baseExp: 12000000, breakthroughRate: 0.15, cultivationRate: 550, index: 11 },
+  { name: '练气', baseExp: 15000, breakthroughRate: 1.00, cultivationRate: 20, index: 0 },
+  { name: '筑基', baseExp: 22000, breakthroughRate: 0.90, cultivationRate: 20, index: 1 },
+  { name: '金丹', baseExp: 33000, breakthroughRate: 0.80, cultivationRate: 20, index: 2 },
+  { name: '元婴', baseExp: 50000, breakthroughRate: 0.70, cultivationRate: 20, index: 3 },
+  { name: '化神', baseExp: 75000, breakthroughRate: 0.60, cultivationRate: 20, index: 4 },
+  { name: '炼虚', baseExp: 115000, breakthroughRate: 0.50, cultivationRate: 20, index: 5 },
+  { name: '合体', baseExp: 175000, breakthroughRate: 0.40, cultivationRate: 20, index: 6 },
+  { name: '大乘', baseExp: 265000, breakthroughRate: 0.30, cultivationRate: 20, index: 7 },
+  { name: '渡劫', baseExp: 400000, breakthroughRate: 0.30, cultivationRate: 20, index: 8 },
+  { name: '仙尊', baseExp: 600000, breakthroughRate: 0.25, cultivationRate: 20, index: 9 },
+  { name: '圣尊', baseExp: 900000, breakthroughRate: 0.20, cultivationRate: 20, index: 10 },
+  { name: '道尊', baseExp: 1350000, breakthroughRate: 0.15, cultivationRate: 20, index: 11 },
 ];
 
 /**
@@ -1167,9 +1167,13 @@ export const ALCHEMY_EXP_INCREMENT = 180;
 
 // 炼丹炉初始/最大数量
 export const ALCHEMY_INITIAL_FURNACES = 1;
-export const ALCHEMY_MAX_FURNACES = 12;
+export const ALCHEMY_MAX_FURNACES = 100;
 
-// 购买炼丹炉费用
+// 仙玉购炉阈值：第 13 个起消耗仙玉
+export const ALCHEMY_FURNACE_JADE_THRESHOLD = 12;
+export const ALCHEMY_FURNACE_JADE_COST = 50;
+
+// 购买炼丹炉费用（前 12 个使用）
 export const ALCHEMY_FURNACE_BASE_COST = 1000;
 export const ALCHEMY_FURNACE_COST_INCREMENT = 500;
 export const ALCHEMY_FURNACE_MAX_COST = 6000;
@@ -1183,14 +1187,18 @@ export const FARM_EXP_INCREMENT = 180;
 
 // 农场初始地块数 / 最大地块数
 export const FARM_INITIAL_PLOTS = 1;
-export const FARM_MAX_PLOTS = 12;
+export const FARM_MAX_PLOTS = 100;
 
-// 扩地费用基数
+// 仙玉扩地阈值：第 13 块起消耗仙玉
+export const FARM_EXPAND_JADE_THRESHOLD = 12;
+export const FARM_EXPAND_JADE_COST = 50;
+
+// 扩地费用基数（前 12 块使用）
 export const FARM_EXPAND_BASE_COST = 500;
 export const FARM_EXPAND_COST_INCREMENT = 300;
 export const FARM_EXPAND_MAX_COST = 3500;
 
-// 扩地灵铁消耗
+// 扩地灵铁消耗（前 12 块使用）
 export const FARM_EXPAND_CARBON_BASE_COST = 10;
 export const FARM_EXPAND_CARBON_COST_INCREMENT = 5;
 export const FARM_EXPAND_CARBON_MAX_COST = 60;

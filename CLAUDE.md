@@ -55,6 +55,7 @@ modules/             功能文档（40+ 篇，做功能前先查阅）
 2. `client/src/router/index.ts` 添加路由（lazy import + meta: requiresAuth/requiresCharacter/requiresAdmin）
 3. 如需导航入口 → 更新 `client/src/utils/constants.ts` 中的 NAV_ITEMS
 4. 如需新 API → 更新 `client/src/services/gameApi.ts`
+5. 若为独立页面（不带游戏导航栏）→ 更新 `client/src/App.vue` 的 `isGmAdminRoute` 条件和模板渲染
 
 ### 新增战斗系统（遵循 start/tick/finish 三阶段模式）
 1. 后端：在 `game.ts` 注册路由 → 控制器添加 start/tick/finish → 服务层实现逻辑
@@ -85,6 +86,12 @@ modules/             功能文档（40+ 篇，做功能前先查阅）
 - `/admin/orders` — 订单列表
 - `/admin/stats` — 销售统计
 - `/admin/redeem/*` — 兑换码管理（生成/列表/可选物品）
+
+### 独立管理后台页面（GM Admin）
+- `client/src/views/GmAdminView.vue` — 左侧栏+右侧内容布局的独立管理后台
+- 路由 `/gm-admin`，`meta: { requiresAuth: true, requiresAdmin: true }`（无需角色）
+- 在 `App.vue` 中：`isGmAdminRoute` computed 控制不渲染游戏导航栏，跳过角色检测
+- 功能与 `AdminView.vue` 一致，但独立于游戏 UI
 
 ## 编码约定
 
@@ -232,6 +239,8 @@ docker-compose up -d              # MongoDB 7 + Redis 7 + Server + Nginx
 | 炼丹配方（16 种） | `server/src/types/game.ts`（PILL_RECIPES）+ `client/src/utils/constants.ts`（PILL_RECIPES） |
 | 丹药固定品质（16 种） | `server/src/types/game.ts`（PILL_QUALITIES）+ `client/src/utils/constants.ts`（PILL_QUALITIES） |
 | 灵田草药配置（14 种） | `server/src/types/game.ts` + `client/src/utils/constants.ts` |
+| 灵田扩地常量（仙玉阈值/价格/最大地块） | `server/src/types/game.ts`（FARM_EXPAND_JADE_THRESHOLD / FARM_EXPAND_JADE_COST / FARM_MAX_PLOTS） |
+| 炼丹炉扩炉常量（仙玉阈值/价格/最大丹炉） | `server/src/types/game.ts`（ALCHEMY_FURNACE_JADE_THRESHOLD / ALCHEMY_FURNACE_JADE_COST / ALCHEMY_MAX_FURNACES） |
 | BOSS附魔材料（14 种） | `server/src/types/game.ts`（ENCHANT_MATERIALS）+ `client/src/utils/constants.ts`（ENCHANT_MATERIALS） |
 | 技能树配置（4 分支 × 12 级） | `server/src/types/game.ts`（SKILL_TREE_EFFECTS）+ `client/src/utils/constants.ts`（SKILL_TREE_BRANCHES） |
 | 成就配置 | `server/src/data/achievements.ts` |
@@ -253,3 +262,18 @@ docker-compose up -d              # MongoDB 7 + Redis 7 + Server + Nginx
 | 前端部署命令 | `cd client && npm run build && scp -i ~/.ssh/daoyi_deploy -r client/dist/index.html root@8.160.167.128:/opt/daoyi/client/dist/ && scp -i ~/.ssh/daoyi_deploy -r client/dist/assets/ root@8.160.167.128:/opt/daoyi/client/dist/` |
 | 后端部署命令 | `cd server && npm run build && scp -i ~/.ssh/daoyi_deploy -r server/src server/package.json server/package-lock.json server/tsconfig.json root@8.160.167.128:/opt/daoyi/server/ && ssh -i ~/.ssh/daoyi_deploy root@8.160.167.128 "cd /opt/daoyi && docker compose build server && docker compose up -d server"` |
 | 容器 | daoyi-server-1 / daoyi-nginx-1 / daoyi-redis-1 / daoyi-mongodb-1 |
+
+## 部署前检查清单
+
+每次部署前逐项确认：
+
+- [ ] **前端构建** — `cd client && npm run build` 无报错
+- [ ] **后端类型检查** — `cd server && npx tsc --noEmit` 无报错
+- [ ] **文件大小写** — 新增的文件名没有大小写混用（Windows 不敏感但 Linux 敏感）
+- [ ] **环境变量** — `.env.production` 里的 API 地址指向生产域名（非 localhost）
+- [ ] **依赖锁定** — 新增依赖已 `npm install --save`，`package-lock.json` 已提交
+- [ ] **Docker 一致性** — 本地用 `docker compose up` 跑一遍验证，不跳过容器
+- [ ] **安全组** — 服务器开放了 80（HTTP）、443（HTTPS）、3003（后端 API）
+- [ ] **服务器时间** — `timedatectl` 检查时区正确（UTC+8）
+- [ ] **部署后先看日志** — `docker compose logs -f`（不是先点页面）
+- [ ] **CI 流水线**（若有）— 确认 Git Actions / 其他 CI 步骤全部通过

@@ -29,6 +29,7 @@ const furnaces = ref<{ index: number; pillName: string | null; herbName: string 
 const canExpand = ref(false)
 const expandCost = ref(500)
 const expandCarbonCost = ref(15)
+const expandJadeCost = ref(0)
 const showFurnaceConfirm = ref(false)
 const furnaceConfirmLoading = ref(false)
 const spiritStones = ref(0)
@@ -222,6 +223,7 @@ async function fetchAlchemyInfo() {
     canExpand.value = data.canExpand
     expandCost.value = data.expandCost
     expandCarbonCost.value = data.expandCarbonCost || 0
+    expandJadeCost.value = data.expandJadeCost || 0
     spiritStones.value = characterStore.character?.spiritStones || 0
     carbon.value = characterStore.character?.carbon || 0
   } catch (e: any) {
@@ -358,8 +360,12 @@ async function confirmBuyFurnace() {
     const data = res.data
     showFurnaceConfirm.value = false
     furnaceCount.value = data.furnaceCount
-    spiritStones.value = data.spiritStones
-    carbon.value = data.carbon ?? 0
+    if (data.expandType === 'jade') {
+      characterStore.character!.jade = data.jade
+    } else {
+      spiritStones.value = data.spiritStones
+      carbon.value = data.carbon ?? 0
+    }
     await fetchAlchemyInfo()
     ui.showToast(`购买成功！当前 ${data.furnaceCount} 个炼丹炉`)
   } catch (e: any) {
@@ -413,7 +419,7 @@ onUnmounted(() => {
             style="background: #1a1a2e; color: #d4a574; border: 1px solid #d4a574"
             @click="handleBuyFurnace"
           >
-            购买丹炉 ({{ formatNumber(expandCost) }}灵石 + {{ expandCarbonCost }}灵铁)
+            购买丹炉 <template v-if="expandJadeCost">({{ expandJadeCost }}仙玉)</template><template v-else>({{ formatNumber(expandCost) }}灵石 + {{ expandCarbonCost }}灵铁)</template>
           </button>
         </div>
       </div>
@@ -709,7 +715,12 @@ onUnmounted(() => {
       @confirm="confirmBuyFurnace"
       @cancel="showFurnaceConfirm = false"
     >
-      <p>确认消耗 <span style="color: #d4a574">{{ formatNumber(expandCost) }}灵石</span> + <span style="color: #d4a574">{{ expandCarbonCost }}灵铁</span> 购买第 <span style="color: #6ee7b7">{{ furnaceCount + 1 }}</span> 个炼丹炉？</p>
+      <template v-if="expandJadeCost">
+        <p>确认消耗 <span style="color: #d4a574">{{ expandJadeCost }}仙玉</span> 购买第 <span style="color: #6ee7b7">{{ furnaceCount + 1 }}</span> 个炼丹炉？</p>
+      </template>
+      <template v-else>
+        <p>确认消耗 <span style="color: #d4a574">{{ formatNumber(expandCost) }}灵石</span> + <span style="color: #d4a574">{{ expandCarbonCost }}灵铁</span> 购买第 <span style="color: #6ee7b7">{{ furnaceCount + 1 }}</span> 个炼丹炉？</p>
+      </template>
     </ConfirmDialog>
   </div>
 </template>

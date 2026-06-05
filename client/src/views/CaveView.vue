@@ -293,11 +293,18 @@ function useBreakthroughPill() {
   <div class="max-w-lg mx-auto h-full flex flex-col items-center justify-center gap-5">
     <!-- Main cultivation card -->
     <div class="card card-gold p-8 md:p-10 flex flex-col items-center w-full text-center relative">
-      <!-- Spirit stones - top right -->
-      <div class="absolute top-4 right-4 inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-medium tracking-wider rounded-sm"
-           style="background: linear-gradient(135deg, rgba(212,165,116,0.12), rgba(110,231,183,0.06)); border: 1px solid rgba(212,165,116,0.2); color: #d4a574;">
-        <span style="color: #d4a57480;">灵石</span>
-        <span>{{ formatNumber(char?.spiritStones || 0) }}</span>
+      <!-- Resources - top left -->
+      <div class="absolute top-4 left-4 flex flex-col gap-0.5 text-[10px] font-medium tracking-wider">
+        <div class="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm"
+             style="background: linear-gradient(135deg, rgba(147,197,253,0.12), rgba(147,197,253,0.06)); border: 1px solid rgba(147,197,253,0.2); color: #93c5fd;">
+          <span style="color: #93c5fd80;">灵石</span>
+          <span>{{ formatNumber(char?.spiritStones || 0) }}</span>
+        </div>
+        <div class="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm"
+             style="background: linear-gradient(135deg, rgba(212,165,116,0.12), rgba(168,85,247,0.12)); border: 1px solid rgba(212,165,116,0.25);">
+          <span style="color: #d4a57480;">仙玉</span>
+          <span style="background: linear-gradient(90deg, #d4a574, #a855f7, #6ee7b7); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;">{{ formatNumber(char?.jade || 0) }}</span>
+        </div>
       </div>
       <!-- Avatar Section -->
       <div class="flex flex-col items-center mb-6">
@@ -309,9 +316,8 @@ function useBreakthroughPill() {
                :class="avatarUploading ? 'opacity-60' : 'group-hover:opacity-80'">
             <img v-if="char?.avatar" :src="char.avatar"
                  class="w-full h-full object-cover" alt="avatar" />
-            <div v-else class="w-full h-full flex items-center justify-center">
-              <span class="text-2xl font-ink text-gold-400/60">道</span>
-            </div>
+            <img v-else src="/img/logo.png"
+                 class="w-full h-full object-cover" alt="default avatar" />
           </div>
           <!-- Upload hint -->
           <div class="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-white/5 border border-white/10 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200">

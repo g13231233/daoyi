@@ -48,7 +48,7 @@ async function handleSignIn() {
   try {
     const r = await dailySignIn()
     ui.showToast(`签到成功！获得：${r.data.reward.description}`, 'success')
-    characterStore.fetchCharacter()
+    await characterStore.fetchCharacter()
     await loadStatus()
   } catch (e: any) {
     ui.showToast(e?.message || '签到失败', 'error')
@@ -66,7 +66,7 @@ async function handleMakeup(day: number) {
   try {
     const r = await dailyMakeup(day)
     ui.showToast(`补签成功！消耗${r.data.cost}灵石，获得${r.data.reward.description}`, 'success')
-    characterStore.fetchCharacter()
+    await characterStore.fetchCharacter()
     await loadStatus()
   } catch (e: any) {
     ui.showToast(e?.message || '补签失败', 'error')

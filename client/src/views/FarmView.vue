@@ -27,6 +27,7 @@ const availableHerbIds = ref<string[]>([])
 const canExpand = ref(false)
 const expandCost = ref(500)
 const expandCarbonCost = ref(10)
+const expandJadeCost = ref(0)
 const showExpandConfirm = ref(false)
 const expandConfirmLoading = ref(false)
 const spiritStones = ref(0)
@@ -197,6 +198,7 @@ async function fetchFarmInfo() {
     canExpand.value = data.canExpand
     expandCost.value = data.expandCost
     expandCarbonCost.value = data.expandCarbonCost || 0
+    expandJadeCost.value = data.expandJadeCost || 0
     spiritStones.value = characterStore.character?.spiritStones || 0
     carbon.value = characterStore.character?.carbon || 0
   } catch (e: any) {
@@ -337,8 +339,12 @@ async function confirmExpand() {
     const data = res.data
     showExpandConfirm.value = false
     plotCount.value = data.plotCount
-    spiritStones.value = data.spiritStones
-    carbon.value = data.carbon ?? 0
+    if (data.expandType === 'jade') {
+      characterStore.character!.jade = data.jade
+    } else {
+      spiritStones.value = data.spiritStones
+      carbon.value = data.carbon ?? 0
+    }
     // 重建 plots 数组
     await fetchFarmInfo()
     ui.showToast(`扩地成功！当前 ${data.plotCount} 块地`)
@@ -393,7 +399,7 @@ onUnmounted(() => {
             style="background: #1a1a2e; color: #d4a574; border: 1px solid #d4a574"
             @click="handleExpand"
           >
-            扩地 ({{ formatNumber(expandCost) }}灵石 + {{ expandCarbonCost }}灵铁)
+            扩地 <template v-if="expandJadeCost">({{ expandJadeCost }}仙玉)</template><template v-else>({{ formatNumber(expandCost) }}灵石 + {{ expandCarbonCost }}灵铁)</template>
           </button>
         </div>
       </div>
@@ -681,7 +687,12 @@ onUnmounted(() => {
     @confirm="confirmExpand"
     @cancel="showExpandConfirm = false"
   >
-    <p>确认消耗 <span style="color: #d4a574">{{ formatNumber(expandCost) }}灵石</span> + <span style="color: #d4a574">{{ expandCarbonCost }}灵铁</span> 将灵田扩展至 <span style="color: #6ee7b7">{{ plotCount + 1 }} 块地</span>？</p>
+    <template v-if="expandJadeCost">
+      <p>确认消耗 <span style="color: #d4a574">{{ expandJadeCost }}仙玉</span> 将灵田扩展至 <span style="color: #6ee7b7">{{ plotCount + 1 }} 块地</span>？</p>
+    </template>
+    <template v-else>
+      <p>确认消耗 <span style="color: #d4a574">{{ formatNumber(expandCost) }}灵石</span> + <span style="color: #d4a574">{{ expandCarbonCost }}灵铁</span> 将灵田扩展至 <span style="color: #6ee7b7">{{ plotCount + 1 }} 块地</span>？</p>
+    </template>
   </ConfirmDialog>
 </div>
 </template>

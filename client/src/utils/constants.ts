@@ -384,18 +384,18 @@ export const MAP_NAMES: Record<number, string> = {
 
 // Realm config: baseExp for experience curve, cultivationRate for idle exp/s
 export const REALM_CONFIG = [
-  { name: '练气', baseExp: 2000, breakthroughRate: 1.00, cultivationRate: 20 },
-  { name: '筑基', baseExp: 5000, breakthroughRate: 0.90, cultivationRate: 28 },
-  { name: '金丹', baseExp: 20000, breakthroughRate: 0.80, cultivationRate: 40 },
-  { name: '元婴', baseExp: 60000, breakthroughRate: 0.70, cultivationRate: 55 },
-  { name: '化神', baseExp: 200000, breakthroughRate: 0.60, cultivationRate: 75 },
-  { name: '炼虚', baseExp: 600000, breakthroughRate: 0.50, cultivationRate: 100 },
-  { name: '合体', baseExp: 1000000, breakthroughRate: 0.40, cultivationRate: 135 },
-  { name: '大乘', baseExp: 2000000, breakthroughRate: 0.30, cultivationRate: 180 },
-  { name: '渡劫', baseExp: 3500000, breakthroughRate: 0.30, cultivationRate: 240 },
-  { name: '仙尊', baseExp: 5000000, breakthroughRate: 0.25, cultivationRate: 320 },
-  { name: '圣尊', baseExp: 7500000, breakthroughRate: 0.20, cultivationRate: 420 },
-  { name: '道尊', baseExp: 12000000, breakthroughRate: 0.15, cultivationRate: 550 },
+  { name: '练气', baseExp: 15000, breakthroughRate: 1.00, cultivationRate: 20 },
+  { name: '筑基', baseExp: 22000, breakthroughRate: 0.90, cultivationRate: 20 },
+  { name: '金丹', baseExp: 33000, breakthroughRate: 0.80, cultivationRate: 20 },
+  { name: '元婴', baseExp: 50000, breakthroughRate: 0.70, cultivationRate: 20 },
+  { name: '化神', baseExp: 75000, breakthroughRate: 0.60, cultivationRate: 20 },
+  { name: '炼虚', baseExp: 115000, breakthroughRate: 0.50, cultivationRate: 20 },
+  { name: '合体', baseExp: 175000, breakthroughRate: 0.40, cultivationRate: 20 },
+  { name: '大乘', baseExp: 265000, breakthroughRate: 0.30, cultivationRate: 20 },
+  { name: '渡劫', baseExp: 400000, breakthroughRate: 0.30, cultivationRate: 20 },
+  { name: '仙尊', baseExp: 600000, breakthroughRate: 0.25, cultivationRate: 20 },
+  { name: '圣尊', baseExp: 900000, breakthroughRate: 0.20, cultivationRate: 20 },
+  { name: '道尊', baseExp: 1350000, breakthroughRate: 0.15, cultivationRate: 20 },
 ]
 
 /**

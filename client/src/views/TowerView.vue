@@ -425,7 +425,7 @@ function nextFloor() {
         <!-- ===== Result Modal ===== -->
         <div v-if="battleResult" class="tower-result-overlay">
           <div class="tower-result" :class="battleResult.victory ? 'tower-result--victory' : 'tower-result--defeat'">
-            <button class="tower-result__close" @click="battleResult = null">✕</button>
+            <button class="tower-result__close" @click="battleResult = null; cancelCountdown()">✕</button>
             <div class="tower-result__inner">
               <div class="tower-result__icon" :class="battleResult.victory ? 'icon-victory' : 'icon-defeat'">
                 {{ battleResult.victory ? '胜' : '败' }}

@@ -211,6 +211,12 @@ const router = createRouter({
       meta: { requiresAuth: true, requiresCharacter: true, requiresAdmin: true },
     },
     {
+      path: '/gm-admin',
+      name: 'GmAdmin',
+      component: () => import('../views/GmAdminView.vue'),
+      meta: { requiresAuth: true, requiresAdmin: true },
+    },
+    {
       // Catch-all 404
       path: '/:pathMatch(.*)*',
       name: 'NotFound',

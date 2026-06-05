@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useCharacterStore } from '../stores/character'
+import { useMonthlyCardStore } from '../stores/monthlyCard'
 import { useUiStore } from '../stores/ui'
 import {
   getBag, getSkills, getMyMarketListings, getMarketListings,
@@ -13,7 +14,20 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 
 const characterStore = useCharacterStore()
 const char = computed(() => characterStore.character)
+const monthlyCardStore = useMonthlyCardStore()
 const ui = useUiStore()
+
+const TAX_RATE = 0.05
+const CARD_TAX_REDUCTION: Record<string, number> = {
+  monthly: 0.20,
+  quarterly: 0.50,
+  yearly: 1.00,
+}
+const effectiveTaxRate = computed(() => {
+  if (!monthlyCardStore.isActive || !monthlyCardStore.cardType) return TAX_RATE
+  const reduction = CARD_TAX_REDUCTION[monthlyCardStore.cardType] || 0
+  return Math.max(0, TAX_RATE * (1 - reduction))
+})
 
 const allEquipment = ref<any[]>([])
 const equippedMap = computed(() => {
@@ -917,12 +931,14 @@ function qualityBorderGlow(quality: string): string {
                   <span class="fee-value text-gold-400">{{ formatNumber(totalListingPrice) }} 灵石</span>
                 </div>
                 <div class="fee-row">
-                  <span>手续费 (5%)</span>
-                  <span class="fee-value text-crimson-400">{{ formatNumber(Math.floor(totalListingPrice * 0.05)) }} 灵石</span>
+                  <span>手续费{{ effectiveTaxRate > 0 ? ` (${(effectiveTaxRate * 100).toFixed(effectiveTaxRate < 0.01 ? 0 : effectiveTaxRate < 0.03 ? 1 : 0)}%)` : '' }}</span>
+                  <span class="fee-value" :class="effectiveTaxRate > 0 ? 'text-crimson-400' : 'text-jade-400'">
+                    {{ effectiveTaxRate > 0 ? formatNumber(Math.floor(totalListingPrice * effectiveTaxRate)) + ' 灵石' : '免手续费' }}
+                  </span>
                 </div>
                 <div class="fee-row">
                   <span>实际收入</span>
-                  <span class="fee-value text-jade-400">{{ formatNumber(Math.floor(totalListingPrice * 0.95)) }} 灵石</span>
+                  <span class="fee-value text-jade-400">{{ formatNumber(totalListingPrice - Math.floor(totalListingPrice * effectiveTaxRate)) }} 灵石</span>
                 </div>
                 <p v-if="totalListingPrice > MAX_LISTING_PRICE" class="form-error">
                   总价超过上限（{{ formatNumber(MAX_LISTING_PRICE) }} 灵石）

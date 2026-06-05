@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, provide, watch } from 'vue'
+import { onMounted, onUnmounted, ref, provide, watch, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from './stores/auth'
 import { useCharacterStore } from './stores/character'
@@ -20,6 +20,10 @@ const auth = useAuthStore()
 const characterStore = useCharacterStore()
 const ui = useUiStore()
 const initializing = ref(true)
+
+const isGmAdminRoute = computed(() =>
+  ['/gm-admin'].includes(router.currentRoute.value.path)
+)
 
 // Force-logout modal state
 const showForceLogout = ref(false)
@@ -287,7 +291,7 @@ async function initSession() {
     }
   }
 
-  if (!auth.hasCharacter && router.currentRoute.value.path !== '/create-character') {
+  if (!auth.hasCharacter && router.currentRoute.value.path !== '/create-character' && !isGmAdminRoute.value) {
     router.replace('/create-character')
   } else if (auth.hasCharacter && router.currentRoute.value.path === '/create-character') {
     router.replace('/')
@@ -395,7 +399,11 @@ onUnmounted(() => {
       </router-view>
     </template>
 
-    <template v-else-if="auth.isLoggedIn && auth.hasCharacter">
+    <template v-else-if="isGmAdminRoute">
+      <router-view />
+    </template>
+
+    <template v-else-if="auth.isLoggedIn && auth.hasCharacter && !isGmAdminRoute">
       <div class="flex flex-1 overflow-hidden">
         <NavBar />
         <div class="flex-1 flex flex-col overflow-hidden min-w-0">
