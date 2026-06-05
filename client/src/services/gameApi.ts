@@ -339,19 +339,6 @@ export async function finishTowerFloor(floor: number, victory: boolean) {
   return http.post('/game/tower/finish', { floor, victory })
 }
 
-// Adventure (历练)
-export async function startAdventure() {
-  return http.post('/character/adventure/start', {})
-}
-
-export async function endAdventure() {
-  return http.post('/character/adventure/end', {})
-}
-
-export async function getAdventureStatus() {
-  return http.get('/character/adventure/status')
-}
-
 // ════════════════════════════════════════
 // Admin - GM 管理后台（/admin/*）
 // ════════════════════════════════════════
@@ -638,6 +625,14 @@ export async function activateTitle(titleId: string) {
 
 export async function deactivateTitle() {
   return http.post('/title/deactivate', {})
+}
+
+export async function getUnviewedTitleCount() {
+  return http.get('/title/unviewed-count')
+}
+
+export async function markTitlesViewed() {
+  return http.post('/title/mark-viewed', {})
 }
 
 // Farm (灵田)

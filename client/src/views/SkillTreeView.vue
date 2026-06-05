@@ -2,11 +2,13 @@
 import { ref, onMounted, computed } from 'vue'
 import { useCharacterStore } from '../stores/character'
 import { useUiStore } from '../stores/ui'
+import { useNotificationStore } from '../stores/notification'
 import { getSkillTreeInfo, allocateSkillPoint, resetSkillTree } from '../services/gameApi'
 import { SKILL_TREE_BRANCHES } from '../utils/constants'
 
 const characterStore = useCharacterStore()
 const ui = useUiStore()
+const notif = useNotificationStore()
 
 const skillPoints = ref(0)
 const skillTree = ref<Record<string, number>>({ combat: 0, farm: 0, alchemy: 0, cultivation: 0 })
@@ -16,7 +18,10 @@ const selectedBranch = ref('combat')
 const hoveredNode = ref<number | null>(null)
 const showReset = ref(false)
 
-onMounted(() => loadSkillTree())
+onMounted(() => {
+  notif.setCount('skill-tree', 0)
+  loadSkillTree()
+})
 
 async function loadSkillTree() {
   loading.value = true
@@ -47,6 +52,7 @@ async function handleAllocate(branch: string) {
     if (r.data) {
       skillPoints.value = r.data.skillPoints
       skillTree.value = r.data.skillTree
+      notif.setCount('skill-tree', skillPoints.value > 0 ? 1 : 0)
     }
   } catch (e: any) {
     ui.showToast(e?.response?.data?.message || e?.message || '加点失败', 'error')

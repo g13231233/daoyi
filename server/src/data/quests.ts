@@ -183,7 +183,7 @@ export const MAIN_QUESTS: QuestDef[] = [
     type: 'main',
     title: '玄铁矿洞',
     description: '通关玄铁矿洞，获取玄铁精髓',
-    condition: { type: 'clear_map', target: 3 },
+    condition: { type: 'has_item', target: 0, targetId: '玄铁精髓' },
     rewards: [
       { type: 'spiritStones', quantity: 5000 },
       { type: 'exp', quantity: 10000 },

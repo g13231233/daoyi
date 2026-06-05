@@ -61,9 +61,9 @@ export default {
         },
       },
       fontFamily: {
-        'game': ['"Noto Serif SC"', '"Source Han Serif SC"', 'serif'],
-        'ink': ['"ZCOOL XiaoWei"', '"Ma Shan Zheng"', '"Noto Serif SC"', 'serif'],
-        'title': ['"ZCOOL XiaoWei"', '"Noto Serif SC"', 'serif'],
+        'game': ['STSong', 'SimSun', 'STSongti', '"Noto Serif CJK SC"', '"Noto Serif SC"', '"Source Han Serif SC"', 'serif'],
+        'ink': ['STKaiti', 'KaiTi', '"ZCOOL XiaoWei"', '"Ma Shan Zheng"', '"Noto Serif SC"', 'serif'],
+        'title': ['STKaiti', 'KaiTi', '"ZCOOL XiaoWei"', '"Noto Serif SC"', 'serif'],
       },
       boxShadow: {
         'card': '0 2px 8px rgba(0,0,0,0.15)',

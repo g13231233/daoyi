@@ -31,11 +31,6 @@ watch(() => route.path, () => {
 })
 
 function navigate(path: string) {
-  // 历练中不能回洞府
-  if (path === '/' && characterStore.character?.isAdventuring) {
-    ui.showToast('正在历练中，请先结束历练', 'error')
-    return
-  }
   if (navigating.value) return
   if (pageTransitioning.value) return
   if (route.path === path) return
@@ -51,6 +46,10 @@ function navigate(path: string) {
     navigating.value = false
   }, 500)
 }
+
+const caveRedDot = computed(() => {
+  return characterStore.character !== null && !characterStore.character.isCultivating
+})
 
 const MAIN_ITEM_IDS = ['cave', 'map', 'character', 'bag']
 const mainItems = computed(() => NAV_ITEMS.filter(i => MAIN_ITEM_IDS.includes(i.id)))
@@ -81,7 +80,6 @@ const navIcons: Record<string, string> = {
   leaderboard: 'M3 14l4-4 4 4 4-4 4 4V5H3v9zm0 2v3h18v-3H3zM2 4h20v13H2V4zm1 14h18v2H3v-2z',
   market: 'M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm-1 14H5c-.55 0-1-.45-1-1V7c0-.55.45-1 1-1h14c.55 0 1 .45 1 1v10c0 .55-.45 1-1 1zM7 10h10v2H7v-2zm0 4h6v2H7v-2z',
   tower: 'M12 2L6 8h2v3H6v2h2v4H6v2h12v-2h-2v-4h2v-2h-2V8h2L12 2zM10 8h4v3h-4V8zm0 5h4v4h-4v-4z',
-  adventure: 'M12 3c-1.5 0-3 .5-4 1.5C6.5 3 5 2.5 3 3v14c2-.5 3.5 0 5 1.5 1.5-1.5 3-2 5-2s3.5.5 5 2c1.5-1.5 3-2 5-1.5V3c-2-.5-3.5 0-5 1.5C15 3.5 13.5 3 12 3zM12 3v14',
   sect: 'M3 3h7v7H3V3zm11 0h7v7h-7V3zM3 14h7v7H3v-7zm11 0h7v7h-7v-7z',
   title: 'M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z',
   achievement: 'M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 2.18l7 3.11v5.71c0 4.3-2.8 8.16-7 9.53-4.2-1.37-7-5.23-7-9.53V6.29l7-3.11zM16 8l-5 5-3-3-1.5 1.5L11 16l6.5-6.5L16 8z',
@@ -116,7 +114,7 @@ const navIcons: Record<string, string> = {
           <svg class="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" fill="currentColor">
             <path :d="navIcons[item.id]" />
           </svg>
-          <span v-if="notif.getCount(NAV_NOTIFICATION_MAP[item.id] || '') > 0"
+          <span v-if="notif.getCount(NAV_NOTIFICATION_MAP[item.id] || '') > 0 || (item.id === 'cave' && caveRedDot)"
                 class="absolute -top-1 -right-1 w-2 h-2 rounded-full"
                 style="background:#dc4c3c;box-shadow:0 0 4px rgba(220,76,60,0.6)"></span>
         </div>
@@ -130,13 +128,18 @@ const navIcons: Record<string, string> = {
         class="nav-item text-jade-400/60 hover:text-jade-400"
         @click="showCheckin = true"
       >
-        <svg class="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="3" y="4" width="18" height="18" rx="2"/>
-          <line x1="3" y1="10" x2="21" y2="10"/>
-          <line x1="8" y1="2" x2="8" y2="6"/>
-          <line x1="16" y1="2" x2="16" y2="6"/>
-          <path d="M12 14l-2 2 2 2 2-2-2-2z"/>
-        </svg>
+        <div class="relative">
+          <svg class="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="18" rx="2"/>
+            <line x1="3" y1="10" x2="21" y2="10"/>
+            <line x1="8" y1="2" x2="8" y2="6"/>
+            <line x1="16" y1="2" x2="16" y2="6"/>
+            <path d="M12 14l-2 2 2 2 2-2-2-2z"/>
+          </svg>
+          <span v-if="notif.getCount('checkin') > 0"
+                class="absolute -top-1 -right-1 w-2 h-2 rounded-full"
+                style="background:#dc4c3c;box-shadow:0 0 4px rgba(220,76,60,0.6)"></span>
+        </div>
         <span class="text-sm">签到</span>
       </div>
       <div
@@ -192,7 +195,7 @@ const navIcons: Record<string, string> = {
               style="background:#dc4c3c;color:#fff;box-shadow:0 0 4px rgba(220,76,60,0.6)">
           {{ notif.getCount('mail') > 99 ? '99+' : notif.getCount('mail') }}
         </span>
-        <span v-else-if="notif.getCount(NAV_NOTIFICATION_MAP[item.id] || '') > 0"
+        <span v-else-if="notif.getCount(NAV_NOTIFICATION_MAP[item.id] || '') > 0 || (item.id === 'cave' && caveRedDot)"
               class="absolute -top-1 -right-1 w-[7px] h-[7px] rounded-full"
               style="background:#dc4c3c;box-shadow:0 0 4px rgba(220,76,60,0.6)"></span>
       </div>
@@ -246,7 +249,7 @@ const navIcons: Record<string, string> = {
               <svg class="w-6 h-6" viewBox="0 0 24 24" fill="currentColor">
                 <path :d="navIcons[item.id]" />
               </svg>
-              <span v-if="notif.getCount(NAV_NOTIFICATION_MAP[item.id] || '') > 0"
+              <span v-if="notif.getCount(NAV_NOTIFICATION_MAP[item.id] || '') > 0 || (item.id === 'cave' && caveRedDot)"
                     class="absolute -top-1 -right-1 w-2 h-2 rounded-full"
                     style="background:#dc4c3c;box-shadow:0 0 4px rgba(220,76,60,0.6)"></span>
             </div>
@@ -257,13 +260,18 @@ const navIcons: Record<string, string> = {
             class="flex flex-col items-center gap-1.5 py-3 px-1 rounded-lg transition-all duration-200 cursor-pointer text-depth-400 hover:text-jade-300 hover:bg-white/[0.03]"
             @click="showCheckin = true; showMore = false"
           >
-            <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="4" width="18" height="18" rx="2"/>
-              <line x1="3" y1="10" x2="21" y2="10"/>
-              <line x1="8" y1="2" x2="8" y2="6"/>
-              <line x1="16" y1="2" x2="16" y2="6"/>
-              <path d="M12 14l-2 2 2 2 2-2-2-2z"/>
-            </svg>
+            <div class="relative">
+              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="2"/>
+                <line x1="3" y1="10" x2="21" y2="10"/>
+                <line x1="8" y1="2" x2="8" y2="6"/>
+                <line x1="16" y1="2" x2="16" y2="6"/>
+                <path d="M12 14l-2 2 2 2 2-2-2-2z"/>
+              </svg>
+              <span v-if="notif.getCount('checkin') > 0"
+                    class="absolute -top-1 -right-1 w-2 h-2 rounded-full"
+                    style="background:#dc4c3c;box-shadow:0 0 4px rgba(220,76,60,0.6)"></span>
+            </div>
             <span class="text-[10px] font-medium leading-tight text-center">签到</span>
           </div>
           <!-- Redeem code in drawer -->

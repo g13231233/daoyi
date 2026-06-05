@@ -4,6 +4,7 @@ import { Character } from '../models/Character';
 import { AppError } from '../middleware/errorHandler';
 import { bagService } from './BagService';
 import { achievementService } from './AchievementService';
+import { questService } from './QuestService';
 import { skillTreeService } from './SkillTreeService';
 import {
   FARM_HERBS,
@@ -204,6 +205,9 @@ export class FarmService {
 
     // 如果升级了，重新计算可种植草药
     const availableHerbs = leveledUp ? this.getAvailableHerbs(farm.level) : undefined;
+
+    // 每日任务：灵田收获
+    questService.reportProgress(characterId.toString(), 'daily_harvest', indicesToHarvest.length).catch(() => {});
 
     return {
       plots: farm.plots,

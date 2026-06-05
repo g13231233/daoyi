@@ -3,6 +3,7 @@ import { ref, onMounted, computed, watch } from 'vue'
 import { getDailyCheckinStatus, dailySignIn, dailyMakeup } from '../services/gameApi'
 import { useCharacterStore } from '../stores/character'
 import { useUiStore } from '../stores/ui'
+import { useNotificationStore } from '../stores/notification'
 import { DAILY_CHECKIN_REWARDS, CHECKIN_TOTAL_DAYS, MAX_MAKEUP_PER_MONTH } from '../utils/constants'
 
 const props = defineProps<{ visible: boolean }>()
@@ -10,6 +11,7 @@ const emit = defineEmits<{ close: [] }>()
 
 const characterStore = useCharacterStore()
 const ui = useUiStore()
+const notif = useNotificationStore()
 
 const loading = ref(false)
 const signingIn = ref(false)
@@ -135,7 +137,12 @@ function getQualityColor(quality?: string): string {
 const cellAnimations = ['animate-fade-in', 'animate-fade-in-d1', 'animate-fade-in-d2', 'animate-fade-in-d3', 'animate-fade-in-d4']
 
 onMounted(() => { if (props.visible) loadStatus() })
-watch(() => props.visible, v => { if (v) loadStatus() })
+watch(() => props.visible, v => {
+  if (v) {
+    notif.setCount('checkin', 0)
+    loadStatus()
+  }
+})
 </script>
 
 <template>

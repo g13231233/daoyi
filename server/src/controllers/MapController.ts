@@ -7,23 +7,22 @@ import { requireCharacter } from '../utils';
 
 export class MapController {
   /**
-   * Find broken links in the map chain (previous map isUnlocked=true but isCleared=false)
-   * and repair them. This fixes stuck characters where team battle victories before the
-   * TeamService fix never set isCleared, causing all subsequent maps to remain locked.
+   * Fix maps that are unlocked but not cleared — both chain breaks and individual
+   * maps missed by the old team-battle isCleared bug.
    */
   private async repairBrokenChain(characterId: mongoose.Types.ObjectId, realmIndex: number) {
     const allProgress = await MapProgress.find({ characterId });
     const progressMap = new Map(allProgress.map(p => [p.mapId, p]));
 
     let repaired = false;
+
+    // Repair 1: chain break — previous map uncleared blocks next map
     for (const map of MAP_CONFIG) {
       if (map.id === 1) continue;
       const requiredIndex = REALMS.indexOf(map.unlockRealm as any);
-      if (requiredIndex > realmIndex) break; // Beyond this realm's reach
+      if (requiredIndex > realmIndex) break;
 
       const prev = progressMap.get(map.id - 1);
-      // If previous map is unlocked (player COULD access it) but not marked cleared,
-      // and the current map is not unlocked → chain is likely broken by old team-battle bug
       if (prev && prev.isUnlocked && !prev.isCleared) {
         const current = progressMap.get(map.id);
         if (!current || !current.isUnlocked) {
@@ -33,6 +32,26 @@ export class MapController {
           await prev.save();
           repaired = true;
         }
+      }
+    }
+
+    // Repair 2: individual maps unlocked but not cleared (team battle bug)
+    // When previous map in chain is cleared, this map's clearing was likely missed
+    for (const map of MAP_CONFIG) {
+      if (map.id === 1) continue;
+      const requiredIndex = REALMS.indexOf(map.unlockRealm as any);
+      if (requiredIndex > realmIndex) break;
+
+      const current = progressMap.get(map.id);
+      if (!current || current.isCleared || !current.isUnlocked) continue;
+
+      const prev = progressMap.get(map.id - 1);
+      if (prev && prev.isCleared) {
+        current.isCleared = true;
+        current.clearedAt = new Date();
+        current.markModified('clearedAt');
+        await current.save();
+        repaired = true;
       }
     }
 

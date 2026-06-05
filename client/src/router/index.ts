@@ -91,12 +91,6 @@ const router = createRouter({
       meta: { requiresAuth: true, requiresCharacter: true },
     },
     {
-      path: '/adventure',
-      name: 'Adventure',
-      component: () => import('../views/AdventureView.vue'),
-      meta: { requiresAuth: true, requiresCharacter: true },
-    },
-    {
       path: '/sect',
       name: 'SectHome',
       component: () => import('../views/SectHomeView.vue'),

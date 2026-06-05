@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useUiStore } from '../stores/ui'
+import { useNotificationStore } from '../stores/notification'
 import { getTreasureCurrent, getTreasurePool, joinTreasure, getTreasureRecords } from '../services/gameApi'
 import { getSocket } from '../services/socket'
 import { QUALITY_HEX, qBorder } from '../utils/constants'
 
 const ui = useUiStore()
+const notif = useNotificationStore()
 const currentItem = ref<any>(null); const loading = ref(false); const joined = ref(false); const joinInfo = ref<any>(null)
 const countdown = ref(''); const endTime = ref(0); let countdownTimer: number | null = null
 const pool = ref<any>(null); const showPool = ref(false); const poolTab = ref<'skill' | 'pill'>('skill')
@@ -59,7 +61,10 @@ const displayName = computed(() => {
 
 const qualityClass = computed(() => QUALITY_CLASSES[currentItem.value?.quality || ''] || '')
 
-onMounted(() => { loadCurrent(); loadPool(); initSocketListener() })
+onMounted(() => {
+  notif.setCount('treasure', 0)
+  loadCurrent(); loadPool(); initSocketListener()
+})
 
 function updateCountdown() {
   const remaining = Math.max(0, endTime.value - Date.now())
@@ -119,6 +124,10 @@ async function loadCurrent() {
     if (joined.value && totalParticipants.value > 0) {
       winChance.value = 1 / totalParticipants.value
     }
+    // Mark this round as seen
+    if (r.data?.id) {
+      localStorage.setItem('treasure_seen_id', r.data.id)
+    }
   } catch(e) { console.error(e) }
 }
 
@@ -176,7 +185,7 @@ async function handleJoin() {
         <div class="absolute right-0 top-6 w-56 p-3 rounded-lg bg-depth-800 border border-depth-600 shadow-xl opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all duration-200 pointer-events-none">
           <div class="text-xs font-medium text-gold-400 mb-2 tracking-wider">灵 宝 阁 规 则</div>
           <ul class="text-xs text-depth-300 space-y-1.5 leading-relaxed">
-            <li class="flex items-start gap-2"><span class="w-0.5 h-0.5 rounded-full bg-depth-500 mt-1.5 shrink-0"></span>每轮5分钟夺宝，结束后休市1分钟</li>
+            <li class="flex items-start gap-2"><span class="w-0.5 h-0.5 rounded-full bg-depth-500 mt-1.5 shrink-0"></span>每轮10分钟夺宝，开奖后立即刷新</li>
             <li class="flex items-start gap-2"><span class="w-0.5 h-0.5 rounded-full bg-depth-500 mt-1.5 shrink-0"></span>参与不消耗任何资源</li>
             <li class="flex items-start gap-2"><span class="w-0.5 h-0.5 rounded-full bg-depth-500 mt-1.5 shrink-0"></span>所有参与者中奖概率均等</li>
           </ul>
@@ -186,34 +195,12 @@ async function handleJoin() {
         <h2 class="text-xs text-depth-400 tracking-[0.2em] mb-6 font-medium">当 前 宝 物</h2>
 
         <!-- Countdown -->
-        <div v-if="currentItem && countdown" class="text-xs font-mono mb-5"
-          :class="currentItem.closed ? 'text-depth-400' : 'text-gold-400/70 tracking-wider'">
-          <span v-if="!currentItem.closed" class="inline-block w-2 h-2 rounded-full bg-gold-400/50 animate-pulse mr-2 align-middle"></span>
-          {{ currentItem.closed ? '休市倒计时: ' + countdown : '距离刷新: ' + countdown }}
+        <div v-if="currentItem && countdown" class="text-xs font-mono mb-5 text-gold-400/70 tracking-wider">
+          <span class="inline-block w-2 h-2 rounded-full bg-gold-400/50 animate-pulse mr-2 align-middle"></span>
+          距离刷新: {{ countdown }}
         </div>
 
-        <!-- Closed state -->
-        <div v-if="currentItem?.closed" class="relative z-10">
-          <div class="w-20 h-20 mx-auto mb-5 rounded-lg border-2 border-dashed border-depth-600 flex items-center justify-center">
-            <div class="text-center">
-              <div class="text-2xl text-depth-500 font-ink">休</div>
-            </div>
-          </div>
-          <div class="text-lg font-ink font-bold mb-2 tracking-wider text-depth-400">休 市 中</div>
-          <div class="text-xs text-depth-500 mb-6">上一轮已结束，新宝物即将到来...</div>
-          <button class="px-12 py-3 text-base tracking-wider border border-depth-600 text-depth-500 rounded cursor-not-allowed" disabled>
-            暂不可参与
-          </button>
-          <div class="mt-5 flex items-center justify-center gap-4">
-            <button class="text-[10px] text-depth-500 hover:text-gold-400 transition-colors underline underline-offset-2 decoration-dotted decoration-white/[0.15]"
-                    @click="showPool = true">宝物奖池</button>
-            <span class="text-depth-600 text-[8px]">|</span>
-            <button class="text-[10px] text-depth-500 hover:text-jade-400 transition-colors underline underline-offset-2 decoration-dotted decoration-white/[0.15]"
-                    @click="loadRecords(); showRecords = true">抢夺记录</button>
-          </div>
-        </div>
-
-        <div v-else-if="currentItem">
+        <div v-if="currentItem">
           <div class="w-20 h-20 rounded-lg bg-cover bg-center border-2 border-solid mx-auto mb-5 relative overflow-hidden"
                :style="currentItem?.quality
                  ? { ...qBorder(currentItem.quality), backgroundImage: 'url(' + (currentItem.type === 'skill' ? '/img/gongfa.png' : '/img/danyao.png') + ')', backgroundSize: 'cover', backgroundPosition: 'center' }

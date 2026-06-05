@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { ArenaRanking, Character, DailyRecord, SkillScheme, Skill, Attribute } from '../models';
 import { AppError } from '../middleware';
 import { attributeService } from './AttributeService';
+import { questService } from './QuestService';
 import { sectService } from './SectService';
 import { mailService } from './MailService';
 import { buildPlayerState, MonsterState, PlayerBattleState, SkillState } from './BattleShared';
@@ -360,6 +361,9 @@ export class ArenaService {
         sectService.updateMissionProgress(challengerChar._id, 'daily', 9, 1).catch(() => {});
       }
 
+      // 每日任务：斩仙台挑战
+      questService.reportProgress(challengerChar._id.toString(), 'daily_arena', 1).catch(() => {});
+
       // Swap positions: challenger takes target's rank, defender gets challenger's old rank
       const challengerExisting = await ArenaRanking.findOne({ characterId });
       if (challengerExisting) {
@@ -371,20 +375,22 @@ export class ArenaService {
         // Capture defender's characterId BEFORE the swap
         const defenderCharId = target.characterId;
 
-        // Three-step swap to avoid MongoDB unique index violation on rank:
-        // Step 1: Free up challenger's old rank via raw updateOne (bypass Mongoose min:1)
-        await ArenaRanking.updateOne(
-          { _id: challengerExisting._id },
+        // Atomic 3-step rank swap using findOneAndUpdate with conditions:
+        // Step 1: Free up challenger's old rank (原子操作)
+        await ArenaRanking.findOneAndUpdate(
+          { _id: challengerExisting._id, rank: challengerOldRank },
           { $set: { rank: -1 } }
         );
-        // Step 2: Move defender (target) into challenger's old rank — keep defender's characterId
-        target.rank = challengerOldRank;
-        await target.save();
-        // Step 3: Move challenger into target's rank
-        challengerExisting.rank = targetRank;
-        challengerExisting.characterId = characterId;
-        challengerExisting.occupiedAt = new Date();
-        await challengerExisting.save();
+        // Step 2: Move defender into challenger's old rank — only if target rank unchanged
+        await ArenaRanking.findOneAndUpdate(
+          { _id: target._id, rank: targetRank, characterId: defenderCharId },
+          { $set: { rank: challengerOldRank } }
+        );
+        // Step 3: Move challenger into target's rank (从 -1 到 targetRank)
+        await ArenaRanking.findOneAndUpdate(
+          { _id: challengerExisting._id, rank: -1 },
+          { $set: { rank: targetRank, characterId, occupiedAt: new Date() } }
+        );
 
         // Restore both challenger and defender HP
         const restoreHp = async (cid: mongoose.Types.ObjectId) => {
@@ -409,11 +415,17 @@ export class ArenaService {
           ).catch(() => {});
         }
       } else {
-        // Challenger doesn't have a rank yet — take over target's position
+        // Challenger doesn't have a rank yet — take over target's position (原子操作)
         const noRankDefenderId = target.characterId;
-        target.characterId = characterId;
-        target.occupiedAt = new Date();
-        await target.save();
+        const taken = await ArenaRanking.findOneAndUpdate(
+          { _id: target._id, rank: targetRank, characterId: noRankDefenderId },
+          { $set: { characterId, occupiedAt: new Date() } },
+          { new: true }
+        );
+        if (!taken) {
+          // 目标位置已被其他挑战者抢占 — 尝试随机分配一个空位
+          return { victory: false, expLoss: 0, message: '目标位置已被其他玩家抢占' };
+        }
 
         // Restore challenger HP
         const restoreHp = async (cid: mongoose.Types.ObjectId) => {

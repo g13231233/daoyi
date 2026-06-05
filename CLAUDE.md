@@ -155,7 +155,7 @@ docker-compose up -d              # MongoDB 7 + Redis 7 + Server + Nginx
 | 装备 | [装备模块](modules/装备模块.md)、[装备强化模块](modules/装备强化模块.md)、[分解模块](modules/分解模块.md)、[套装](/modules/装备模块.md) |
 | 功法 | [功法模块](modules/功法模块.md) |
 | 丹药 | [丹药模块](modules/丹药模块.md) |
-| 玩法 | [地图模块](modules/地图模块.md)、[怪物模块](modules/怪物模块.md)、[历练模块](modules/历练模块.md)、[洞府模块](modules/洞府模块.md)、[宝库模块](modules/宝库模块.md)、[斩仙台模块](modules/斩仙台模块.md)、[道奕模块](modules/道奕模块.md)、[灵田模块](modules/灵田模块.md)、[炼丹模块](modules/炼丹模块.md)、[每日签到模块](modules/每日签到模块.md)、[月卡模块](modules/月卡模块.md)、[任务模块](modules/任务模块.md)、[技能树模块](modules/技能树模块.md) |
+| 玩法 | [地图模块](modules/地图模块.md)、[怪物模块](modules/怪物模块.md)、[洞府模块](modules/洞府模块.md)、[宝库模块](modules/宝库模块.md)、[斩仙台模块](modules/斩仙台模块.md)、[道奕模块](modules/道奕模块.md)、[灵田模块](modules/灵田模块.md)、[炼丹模块](modules/炼丹模块.md)、[每日签到模块](modules/每日签到模块.md)、[月卡模块](modules/月卡模块.md)、[任务模块](modules/任务模块.md)、[技能树模块](modules/技能树模块.md) |
 | 社交 | [聊天模块](modules/聊天模块.md)、[邮件模块](modules/邮件模块.md)、[通知模块](modules/通知模块.md)、[宗门模块](modules/宗门玩法策划文档.md)（含宗门商店）、[宗门工坊](modules/宗门工坊模块.md) |
 | 经济 | [交易行模块](modules/交易行模块.md)、[灵宝阁模块](modules/灵宝阁模块.md) |
 | 运营 | [GM管理后台模块](modules/GM管理后台模块.md)、[兑换码模块](modules/兑换码模块.md)、[在线玩家模块](modules/在线玩家模块.md) |
@@ -172,7 +172,7 @@ docker-compose up -d              # MongoDB 7 + Redis 7 + Server + Nginx
 |---|---|---|
 | 1001-1006 | 认证/参数 | 用户名已存在、密码错误、账号锁定、参数校验失败等 |
 | 2001-2004 | 角色 | 角色名已存在、角色不存在等 |
-| 3001-3010 | 修炼/突破/历练 | 经验不足、突破丹不足、冷却中、历练冲突、战斗中无法历练等 |
+| 3001-3010 | 修炼/突破 | 经验不足、突破丹不足、冷却中、修炼冲突、战斗中无法修炼等 |
 | 4001-4006 | 功法/宗门/装备强化 | 功法不存在、槽已满、贡献不足、冷却中、强化已达上限、灵铁不足 |
 | 5001-5003 | 邮件 | 邮件不存在、已领取、背包已满 |
 | 6001-6010 | 斩仙台 | 位置已被占领、不能挑战自己、防守方不存在等 |

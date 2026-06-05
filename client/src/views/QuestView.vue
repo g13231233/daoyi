@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { getQuests, claimQuest } from '../services/gameApi'
 import { useUiStore } from '../stores/ui'
+import { useNotificationStore } from '../stores/notification'
 import { lockNav, unlockNav } from '../router'
 
 const ui = useUiStore()
@@ -45,6 +46,12 @@ async function fetchQuests() {
   try {
     const res = await getQuests()
     data.value = res.data
+    // Update quest red-dot notification
+    let completed = 0
+    for (const list of [data.value.mainQuests, data.value.dailyQuests, data.value.weeklyQuests]) {
+      completed += list.filter(q => q.status === 'completed').length
+    }
+    useNotificationStore().setCount('quest', completed)
   } catch (err: any) {
     error.value = err?.message || '加载任务数据失败'
   } finally {

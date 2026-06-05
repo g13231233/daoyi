@@ -1,6 +1,5 @@
 export { authController } from './AuthController';
 export { characterController } from './CharacterController';
-export { adventureController } from './AdventureController';
 export { mapController } from './MapController';
 export { equipmentController } from './EquipmentController';
 export { bagController } from './BagController';

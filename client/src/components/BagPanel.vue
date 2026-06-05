@@ -3,6 +3,7 @@ import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useCharacterStore } from '../stores/character'
 import { useUiStore } from '../stores/ui'
 import { getBag, expandBag, equipItem, unequipItem, useItem, getSetBonuses, getSkills, equipSkill, unequipSkill, getEquipment, toggleEquipmentLock, toggleSkillLock } from '../services/gameApi'
+import ConfirmDialog from './ConfirmDialog.vue'
 import { QUALITY_HEX, qualityTextStyle, affixTextStyle, getEquipImage, SLOT_PIECE_NAMES, EQUIPMENT_SLOTS, QUALITIES, PILL_QUALITIES, ITEM_QUALITIES, MATERIAL_QUALITIES, computeEquipPower, qBorder, getTierFromSet, tierBadgeStyle } from '../utils/constants'
 import { formatNumber } from '../utils/format'
 
@@ -126,8 +127,8 @@ const MATERIAL_DESCRIPTIONS: Record<string, string> = {
 }
 
 const ITEM_DESCRIPTIONS: Record<string, string> = {
-  '功法残卷': '用于在宝库中付费抽取功法，通过击败妖兽获得',
-  '天机密令': '用于炼制丹药',
+  '功法残卷': '用于在宝库中抽取功法，通过击败妖兽获得',
+  '天机密令': '用于在宝库中抽取丹药，通过击败妖兽获得',
   '仙界令牌': '挑战圣墟团本所需',
   // '天界令牌': '圣墟中掉落的终极令牌，可在未来兑换稀有物品',
   '挑战书': '用于在斩仙台挑战其他修士，挑战失败不消耗',
@@ -172,7 +173,7 @@ const PILL_DESCRIPTIONS: Record<string, string> = {
   '龙涎丹': '在血量掉到10%自动恢复30%最大气血，持续1小时（可叠加时长）',
   '浩元丹': '在血量掉到10%自动恢复100%最大气血，持续1小时（可叠加时长）',
   '云虚丹': '获得10000经验值',
-  '玄清丹': '获得升至下一级所需的全部经验',
+  '玄清丹': '获得升至下一级所需的50%经验',
   '金鼎丹': '战斗中获得护盾，护盾值为最大气血的20%，持续1小时（可叠加时长）',
   '辟邪丹': '开局损失30%当前气血，增加20%普攻伤害，持续1小时（可叠加时长）',
   '体力丹': '恢复10体力（每日限10颗）',
@@ -302,12 +303,19 @@ async function hUnequip(id: string) {
   }
 }
 async function hExpand() {
+  showExpandConfirm.value = true
+}
+async function confirmExpand() {
+  expandConfirmLoading.value = true
   try {
     const r: any = await expandBag()
+    showExpandConfirm.value = false
     ui.showToast(`扩容至 ${r.data.newCapacity} 格`, 'success')
     await Promise.all([characterStore.fetchCharacter(), loadBag()])
   } catch (e: any) {
     ui.showToast(e?.message || '扩容失败', 'error')
+  } finally {
+    expandConfirmLoading.value = false
   }
 }
 
@@ -410,6 +418,8 @@ function clearSelection() {
 }
 
 const searchQuery = ref('')
+const showExpandConfirm = ref(false)
+const expandConfirmLoading = ref(false)
 
 const filteredEquipment = computed(() => {
   if (!searchQuery.value) return equipmentList.value
@@ -981,7 +991,7 @@ const showEmptyAll = computed(() =>
             <div class="flex items-start justify-between mb-3">
               <div class="flex items-center gap-3">
                 <div class="w-[52px] h-[52px] rounded overflow-hidden border-2 border-solid border-white/[0.12] flex items-center justify-center bg-white/[0.02] relative">
-                  <img src="/img/daoyi.png" class="absolute inset-0 w-full h-full object-cover" alt="" />
+                  <img src="/img/gongfa.png" class="absolute inset-0 w-full h-full object-cover" alt="" />
                 </div>
                 <div>
                   <div class="text-sm font-bold flex items-center gap-2" :style="qualityTextStyle(selectedItem.rarity)">
@@ -1028,6 +1038,17 @@ const showEmptyAll = computed(() =>
       </div>
     </Teleport>
 
+    <!-- 扩容确认弹窗 -->
+    <ConfirmDialog
+      :show="showExpandConfirm"
+      title="确认扩容"
+      confirm-text="确认扩容"
+      :loading="expandConfirmLoading"
+      @confirm="confirmExpand"
+      @cancel="showExpandConfirm = false"
+    >
+      <p>确认消耗 <span style="color: #d4a574">{{ formatNumber(bagData?.nextExpandCost ?? 0) }}灵石</span> + <span style="color: #d4a574">{{ bagData?.nextExpandCarbonCost ?? 0 }}灵铁</span> 将背包扩容至 <span style="color: #6ee7b7">{{ (bagData?.capacity || 100) + 10 }} 格</span>？</p>
+    </ConfirmDialog>
 
   </div>
 </template>

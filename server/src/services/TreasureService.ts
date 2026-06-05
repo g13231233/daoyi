@@ -5,6 +5,7 @@ import { ALL_SKILLS, PILL_CONFIG } from '../types/game';
 import { randomInt } from '../utils';
 import { getIO } from '../socket';
 import { notificationService } from './NotificationService';
+import { questService } from './QuestService';
 import mongoose from 'mongoose';
 
 const JOIN_SCRIPT = `
@@ -46,14 +47,8 @@ const PILL_QUALITIES: Record<string, string> = {
 export class TreasureService {
   private redisKey = 'treasure:current';
 
-  async getCurrentItem(characterId?: mongoose.Types.ObjectId): Promise<TreasureItem & { hasJoined: boolean } | { closed: true; endTime: number }> {
+  async getCurrentItem(characterId?: mongoose.Types.ObjectId): Promise<TreasureItem & { hasJoined: boolean }> {
     const redis = getRedis();
-
-    // 休市期
-    const closedTTL = await redis.ttl('treasure:closed');
-    if (closedTTL > 0) {
-      return { closed: true, endTime: Date.now() + closedTTL * 1000 };
-    }
 
     const data = await redis.get(this.redisKey);
 
@@ -63,7 +58,7 @@ export class TreasureService {
       // 本轮已过期 → 当场开奖，换下一轮
       if (Date.now() >= item.endTime) {
         await this.tryDrawAndReplace(item);
-        // 递归调用，返回新轮或休市状态
+        // 递归调用，返回新轮状态
         return this.getCurrentItem(characterId);
       }
 
@@ -76,15 +71,12 @@ export class TreasureService {
 
     // 无数据 → 生成第一轮
     const item = this.createRound();
-    await redis.set(this.redisKey, JSON.stringify(item), 'EX', 600);
+    await redis.set(this.redisKey, JSON.stringify(item), 'EX', 900);
     return { ...item, hasJoined: false };
   }
 
   async joinTreasure(characterId: mongoose.Types.ObjectId) {
     const redis = getRedis();
-
-    const closed = await redis.exists('treasure:closed');
-    if (closed) throw new AppError(7004, '灵宝阁当前休市中，请稍后再来');
 
     const result = await redis.eval(
       JOIN_SCRIPT, 1, this.redisKey, characterId.toString(),
@@ -96,6 +88,8 @@ export class TreasureService {
 
     if (status === 1) {
       try { getIO().emit('treasure:participantUpdate', { count: totalParticipants }); } catch { /* ignore */ }
+      // 每日任务：宝库祈福
+      questService.reportProgress(characterId.toString(), 'daily_treasure', 1).catch(() => {});
     }
 
     return { joined: true, totalParticipants, winChance: 1 / Math.max(1, totalParticipants) };
@@ -122,12 +116,12 @@ export class TreasureService {
         try {
           getIO().emit('chat:message', {
             channel: 'world', from: '系统',
-            content: `灵宝阁本期宝物 ${expiredItem.name} 无人参与，休市1分钟后刷新新宝物！`,
+            content: `灵宝阁本期宝物 ${expiredItem.name} 无人参与，已刷新新宝物！`,
             time: new Date().toISOString(),
             segments: [
               { text: '灵宝阁本期宝物 ' },
               { text: expiredItem.name, color: expiredItem.quality || undefined },
-              { text: ' 无人参与，休市1分钟后刷新新宝物！' },
+              { text: ' 无人参与，已刷新新宝物！' },
             ],
           });
         } catch { /* ignore */ }
@@ -135,8 +129,7 @@ export class TreasureService {
         await this.awardWinner(expiredItem);
       }
 
-      // 休市 60s，清除旧数据
-      await redis.set('treasure:closed', '1', 'EX', 60);
+      // 清除旧数据，立即生成新轮
       await redis.del(this.redisKey);
     } finally {
       await redis.del(lockKey);
@@ -201,7 +194,7 @@ export class TreasureService {
   private createRound(): TreasureItem {
     const type: 'skill' | 'pill' = Math.random() < 0.5 ? 'skill' : 'pill';
     const qualities = ['白色', '绿色', '蓝色', '紫色', '金色', '红色', '彩色'];
-    const endTime = Date.now() + 300000; // 5 分钟后结束
+    const endTime = Date.now() + 600000; // 10 分钟后结束
 
     if (type === 'skill') {
       const names = Object.keys(ALL_SKILLS);

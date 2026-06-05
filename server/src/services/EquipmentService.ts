@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { Character, Equipment } from '../models';
 import { attributeService } from './AttributeService';
+import { questService } from './QuestService';
 import { AppError } from '../middleware';
 import { EQUIPMENT_SETS } from '../types/game';
 
@@ -79,6 +80,9 @@ export class EquipmentService {
       char.carbon = Math.min((char.carbon || 0) + totalCarbon, 9999);
       await char.save();
     }
+
+    // 每日任务：装备分解
+    questService.reportProgress(characterId.toString(), 'daily_decompose', items.length).catch(() => {});
 
     return {
       decomposed: items.length,

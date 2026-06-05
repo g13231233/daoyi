@@ -78,6 +78,40 @@ export class TitleController {
       next(error);
     }
   }
+
+  /**
+   * GET /api/title/unviewed-count — 未查看称号数量
+   */
+  async getUnviewedCount(req: Request, res: Response, next: NextFunction) {
+    try {
+      const character = await Character.findOne({ userId: req.user!.userId });
+      if (!character) {
+        res.json({ code: 2004, message: '角色不存在', data: null });
+        return;
+      }
+      const count = await titleService.getUnviewedCount(character._id);
+      res.json({ code: 0, message: 'ok', data: { count } });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /api/title/mark-viewed — 将所有未查看称号标记为已查看
+   */
+  async markViewed(req: Request, res: Response, next: NextFunction) {
+    try {
+      const character = await Character.findOne({ userId: req.user!.userId });
+      if (!character) {
+        res.json({ code: 2004, message: '角色不存在', data: null });
+        return;
+      }
+      await titleService.markAllViewed(character._id);
+      res.json({ code: 0, message: '已全部标记为已查看', data: null });
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 export const titleController = new TitleController();

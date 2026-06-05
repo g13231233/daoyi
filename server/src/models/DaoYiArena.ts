@@ -12,6 +12,7 @@ export interface IDaoYiArena extends Document {
   currentHolder: mongoose.Types.ObjectId | null;
   holdStartTime: Date | null;
   cooldownUntil: Date | null;
+  cooldownNotified: boolean;
   challengeLog: IChallengeLogEntry[];
   challengeCounts: Map<string, number>;
   battleInProgress: boolean;
@@ -38,6 +39,7 @@ const DaoYiArenaSchema = new Schema<IDaoYiArena>(
     },
     holdStartTime: { type: Date, default: null },
     cooldownUntil: { type: Date, default: null },
+    cooldownNotified: { type: Boolean, default: false },
     challengeLog: { type: [ChallengeLogEntrySchema], default: [] },
     challengeCounts: { type: Map, of: Number, default: {} },
     battleInProgress: { type: Boolean, default: false },

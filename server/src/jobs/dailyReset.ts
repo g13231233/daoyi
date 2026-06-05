@@ -3,12 +3,12 @@ import { Character, DailyRecord } from '../models';
 import { titleService } from '../services/TitleService';
 
 /**
- * Daily reset job - runs at 6:00 AM every day
+ * Daily reset job - runs at midnight (UTC+8) every day
  * Resets: stamina, daily limits, free draws
  * Also checks: sect level ranking titles
  */
 export function initDailyReset() {
-  cron.schedule('0 6 * * *', async () => {
+  cron.schedule('0 0 * * *', async () => {
     console.log('[Cron] Running daily reset...');
 
     try {
@@ -25,10 +25,9 @@ export function initDailyReset() {
       );
 
       // Delete old daily records (keep last 7 days for analytics)
-      const sevenDaysAgo = new Date();
-      sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+      const sevenDaysAgo = Date.now() - 7 * 86400000;
       await DailyRecord.deleteMany({
-        createdAt: { $lt: sevenDaysAgo },
+        createdAt: { $lt: new Date(sevenDaysAgo) },
       });
 
       // Check sect level ranking titles (top 3)
@@ -39,7 +38,9 @@ export function initDailyReset() {
     } catch (error) {
       console.error('[Cron] Daily reset failed:', error);
     }
+  }, {
+    timezone: 'Asia/Shanghai',
   });
 
-  console.log('[Cron] Daily reset scheduled for 06:00');
+  console.log('[Cron] Daily reset scheduled for 00:00 (Asia/Shanghai)');
 }

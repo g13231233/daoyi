@@ -141,10 +141,6 @@ function updateCultivationElapsed() {
 }
 
 async function toggleCult() {
-  if (char.value?.isAdventuring) {
-    ui.showToast('正在历练中，请先结束历练', 'error')
-    return
-  }
   const { autoStopped } = await syncToServer()
   if (autoStopped) {
     cultivating.value = false

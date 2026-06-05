@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { getTitleList, activateTitle, deactivateTitle } from '../services/gameApi'
+import { getTitleList, activateTitle, deactivateTitle, markTitlesViewed } from '../services/gameApi'
 import { useCharacterStore } from '../stores/character'
 import { useUiStore } from '../stores/ui'
+import { useNotificationStore } from '../stores/notification'
 import { TITLE_COLORS, titleTextStyle } from '../utils/constants'
 
 const characterStore = useCharacterStore()
@@ -17,6 +18,7 @@ interface TitleEntry {
   effects: Array<{ stat: string; value: number; isPercent: boolean }>
   duration?: number
   owned: boolean
+  isNew?: boolean
   isActive: boolean
   expiresAt: number | null
   obtainedAt: number | null
@@ -124,8 +126,11 @@ function closeDetail() {
   selectedTitle.value = null
 }
 
-onMounted(() => {
-  loadTitles()
+onMounted(async () => {
+  await loadTitles()
+  // 标记已查看，清除红点
+  await markTitlesViewed()
+  useNotificationStore().setCount('title', 0)
 })
 </script>
 
@@ -203,6 +208,8 @@ onMounted(() => {
         >
           <div class="flex items-center gap-2 min-w-0">
             <span class="text-[11px]" :style="titleTextStyle(title.color)">{{ title.name }}</span>
+            <span v-if="title.isNew" class="text-[8px] px-1 py-[1px] rounded font-bold"
+                  style="background:#dc4c3c;color:#fff;">新</span>
             <span class="text-[9px] text-depth-500">{{ title.type === 'timed' ? '限时' : '永久' }}</span>
           </div>
           <div class="flex items-center gap-2 shrink-0">

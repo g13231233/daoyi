@@ -169,7 +169,6 @@ class AchievementService {
       sect_join: 0,
       sect_contribute: 0,
       sect_study: 0,
-      adventure_count: 0,
       total_achievements: 0,
     };
   }

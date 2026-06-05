@@ -1,4 +1,3 @@
-export { adventureService } from './AdventureService';
 export { authService } from './AuthService';
 export { characterService } from './CharacterService';
 export { attributeService } from './AttributeService';

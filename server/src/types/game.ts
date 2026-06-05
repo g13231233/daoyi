@@ -1020,7 +1020,7 @@ export const PILL_CONFIG: Record<string, {
   '龙涎丹': { name: '龙涎丹', type: '持续', description: '在血量掉到10%自动恢复30%最大气血', effect: { reviveHpPct: 0.30 }, duration: 3600 },
   '浩元丹': { name: '浩元丹', type: '持续', description: '在血量掉到10%自动恢复100%最大气血', effect: { reviveHpPct: 1.0 }, duration: 3600 },
   '云虚丹': { name: '云虚丹', type: '即时', description: '获得500000修为值', effect: { expGain: 500000 } },
-  '玄清丹': { name: '玄清丹', type: '即时', description: '获得升至下一级所需经验的60%', effect: { expToNext: 0.6 } },
+  '玄清丹': { name: '玄清丹', type: '即时', description: '获得升至下一级所需经验的50%', effect: { expToNext: 0.5 } },
   '金鼎丹': { name: '金鼎丹', type: '持续', description: '战斗中获得护盾，护盾值为最大气血的20%', effect: { shieldBattlePct: 0.20 }, duration: 3600 },
   '辟邪丹': { name: '辟邪丹', type: '持续', description: '开局损失30%当前气血，增加20%普攻伤害', effect: { battleHpCostPct: 0.30, battleAtkBoostPct: 0.20 }, duration: 3600 },
   '体力丹': { name: '体力丹', type: '即时', description: '恢复10体力', effect: { staminaGain: 10 } },

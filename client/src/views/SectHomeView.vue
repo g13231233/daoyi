@@ -12,6 +12,7 @@ import {
   upgradeFacility,
 } from '../services/gameApi'
 import { formatNumber } from '../utils/format'
+import { getEquipImage } from '../utils/constants'
 
 const router = useRouter()
 const characterStore = useCharacterStore()
@@ -591,7 +592,7 @@ function onSearchInput() {
                 <span class="text-depth-400">升级消耗</span>
                 <span class="text-gold-400 font-medium">{{ ((sectDetail?.facilities?.spiritualVein || 1) * 5000 + 5000) }} 灵石</span>
               </div>
-              <button v-if="(sectDetail?.facilities?.spiritualVein || 1) < 10 && (sectDetail?.facilities?.spiritualVein || 1) < (sectDetail?.level || 1)"
+              <button v-if="(sectDetail?.facilities?.spiritualVein || 1) < 10 && (sectDetail?.facilities?.spiritualVein || 1) <= (sectDetail?.level || 1)"
                       class="btn-gold w-full py-2.5 text-sm tracking-wider"
                       @click="handleUpgradeVein">
                 升级至 Lv.{{ ((sectDetail?.facilities?.spiritualVein || 1) + 1) }}
@@ -620,8 +621,9 @@ function onSearchInput() {
           <div v-else class="space-y-3">
             <div v-for="item in shopItems" :key="item.id"
                  class="flex items-center gap-3 p-3 rounded-lg bg-depth-800/40 border border-white/[0.04]">
-              <div class="w-10 h-10 rounded-lg bg-gold-400/10 flex items-center justify-center text-base shrink-0">
-                {{ item.name === '灵泉' ? '💧' : '🔥' }}
+              <div class="w-10 h-10 rounded-lg bg-depth-800/60 flex items-center justify-center text-base shrink-0 overflow-hidden">
+                <img :src="getEquipImage(item.name)" :alt="item.name"
+                     class="w-full h-full object-cover" />
               </div>
               <div class="flex-1 min-w-0">
                 <div class="flex items-center gap-2 mb-0.5">

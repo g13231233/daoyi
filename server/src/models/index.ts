@@ -30,7 +30,7 @@ export { QuestProgress } from './QuestProgress';
 export { TreasureRecord } from './TreasureRecord';
 
 export type { IUser } from './User';
-export type { ICharacter, AdventureItem, AdventureLogEntry } from './Character';
+export type { ICharacter } from './Character';
 export type { IAttribute } from './Attribute';
 export type { IEquipment, IAffix } from './Equipment';
 export type { ISkill } from './Skill';

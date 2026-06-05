@@ -9,6 +9,7 @@ import {
 } from '../services/gameApi'
 import { QUALITY_HEX, qualityTextStyle, affixTextStyle, getEquipImage, SLOT_PIECE_NAMES, QUALITIES, PILL_QUALITIES, ITEM_QUALITIES, MATERIAL_QUALITIES, computeEquipPower, getTierFromSet, tierBadgeStyle } from '../utils/constants'
 import { formatNumber } from '../utils/format'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 
 const characterStore = useCharacterStore()
 const char = computed(() => characterStore.character)
@@ -134,31 +135,37 @@ async function confirmBuy() {
   if (!buyListing.value || buyQuantity.value < 1) return
   const listing = buyListing.value
   const qty = listing.itemType === 'equipment' ? 1 : buyQuantity.value
-  try {
-    const res: any = await buyMarketItem(listing._id, qty)
-    ui.showToast(`购买成功，花费${res.data.cost}灵石`, 'success')
-    closeBuyModal()
-    characterStore.fetchCharacter()
-    loadBrowse()
-  } catch (e: any) {
-    ui.showToast(e?.message || '购买失败', 'error')
-  }
+  closeBuyModal()
+  buyConfirmListing.value = listing
+  buyConfirmQty.value = qty
+  showBuyConfirm.value = true
 }
 
 function handleBuyClick(listing: any) {
   if (listing.itemType === 'equipment' || listing.quantity <= 1) {
-    // Buy directly for equipment and single-quantity items
-    buyMarketItem(listing._id)
-      .then((res: any) => {
-        ui.showToast(`购买成功，花费${res.data.cost}灵石`, 'success')
-        characterStore.fetchCharacter()
-        loadBrowse()
-      })
-      .catch((e: any) => {
-        ui.showToast(e?.message || '购买失败', 'error')
-      })
+    // Show confirm dialog before buying
+    buyConfirmListing.value = listing
+    buyConfirmQty.value = 1
+    showBuyConfirm.value = true
   } else {
     openBuyModal(listing)
+  }
+}
+
+async function confirmBuyAction() {
+  if (!buyConfirmListing.value) return
+  buyConfirmLoading.value = true
+  try {
+    const res: any = await buyMarketItem(buyConfirmListing.value._id, buyConfirmQty.value)
+    ui.showToast(`购买成功，花费${res.data.cost}灵石`, 'success')
+    showBuyConfirm.value = false
+    buyConfirmListing.value = null
+    characterStore.fetchCharacter()
+    loadBrowse()
+  } catch (e: any) {
+    ui.showToast(e?.message || '购买失败', 'error')
+  } finally {
+    buyConfirmLoading.value = false
   }
 }
 
@@ -350,6 +357,12 @@ const marketInfo = ref<any>(null)
 const marketInfoLoading = ref(false)
 const showExpandModal = ref(false)
 const expandLoading = ref(false)
+const showBuyConfirm = ref(false)
+const buyConfirmListing = ref<any>(null)
+const buyConfirmQty = ref(1)
+const buyConfirmLoading = ref(false)
+const showExpandConfirm = ref(false)
+const expandConfirmLoading = ref(false)
 
 const expandStonesCost = computed(() => {
   const count = marketInfo.value?.marketExpandCount || 0
@@ -389,19 +402,24 @@ function closeExpandModal() {
   document.body.style.overflow = ''
 }
 
-async function confirmExpand() {
-  expandLoading.value = true
+function confirmExpand() {
+  closeExpandModal()
+  showExpandConfirm.value = true
+}
+
+async function doExpandSlot() {
+  expandConfirmLoading.value = true
   try {
     await expandMarketSlot()
     ui.showToast('货架扩展成功！', 'success')
-    closeExpandModal()
+    showExpandConfirm.value = false
     characterStore.fetchCharacter()
     await loadMarketInfo()
     loadMyListings()
   } catch (e: any) {
     ui.showToast(e?.message || '扩展失败', 'error')
   } finally {
-    expandLoading.value = false
+    expandConfirmLoading.value = false
   }
 }
 
@@ -718,7 +736,7 @@ function qualityBorderGlow(quality: string): string {
       <div v-else-if="filteredBackpack.length === 0" class="state-container">
         <div class="empty-scroll-icon"><span class="empty-icon-symbol">匣</span></div>
         <p class="state-text">背包中没有可上架的物品</p>
-        <p class="state-subtext">先去历练获取宝物吧</p>
+        <p class="state-subtext">先去探索获取宝物吧</p>
       </div>
 
       <div v-else class="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-7 gap-1">
@@ -1217,6 +1235,47 @@ function qualityBorderGlow(quality: string): string {
         </div>
       </div>
     </Teleport>
+
+    <!-- 购买确认弹窗 -->
+    <ConfirmDialog
+      :show="showBuyConfirm"
+      title="确认购买"
+      confirm-text="确认购买"
+      :loading="buyConfirmLoading"
+      @confirm="confirmBuyAction"
+      @cancel="showBuyConfirm = false; buyConfirmListing = null"
+    >
+      <p v-if="buyConfirmListing">
+        确认消耗 <span style="color: #d4a574">{{ formatNumber(buyConfirmListing.price) }}灵石</span>
+        <template v-if="buyConfirmListing.itemType !== 'equipment' && buyConfirmQty > 1">
+          （单价 {{ formatNumber(Math.floor(buyConfirmListing.price / buyConfirmListing.quantity)) }}灵石）
+        </template>
+        购买
+        <template v-if="buyConfirmQty > 1">×{{ buyConfirmQty }}</template>
+        <span style="color: #6ee7b7">{{ getItemName(buyConfirmListing) }}</span>？
+      </p>
+    </ConfirmDialog>
+
+    <!-- 货架扩展确认弹窗 -->
+    <ConfirmDialog
+      :show="showExpandConfirm"
+      title="确认扩展货架"
+      confirm-text="确认扩展"
+      :loading="expandConfirmLoading"
+      @confirm="doExpandSlot"
+      @cancel="showExpandConfirm = false"
+    >
+      <p>
+        确认消耗
+        <template v-if="expandStonesCost > 0">
+          <span style="color: #d4a574">{{ formatNumber(expandStonesCost) }}灵石</span> + <span style="color: #d4a574">{{ expandCarbonCost }}灵铁</span>
+        </template>
+        <template v-else>
+          <span style="color: #d4a574">{{ expandJadeCost }}仙玉</span>
+        </template>
+        将货架从 <span style="color: #6ee7b7">{{ marketInfo?.marketSlots ?? '?' }} 格</span> 扩展至 <span style="color: #6ee7b7">{{ (marketInfo?.marketSlots ?? 0) + 1 }} 格</span>？
+      </p>
+    </ConfirmDialog>
   </div>
 </template>
 

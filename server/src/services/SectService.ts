@@ -7,9 +7,11 @@ import {
   Character,
 } from '../models';
 import { AppError } from '../middleware';
+import { escapeRegex } from '../utils';
 import { mailService } from './MailService';
 import { titleService } from './TitleService';
 import { achievementService } from './AchievementService';
+import { questService } from './QuestService';
 
 const REALM_ORDER = ['练气', '筑基', '金丹', '元婴', '化神', '炼虚', '合体', '大乘', '渡劫', '仙尊', '圣尊', '道尊'];
 
@@ -171,7 +173,7 @@ class SectService {
   // ─── 宗门列表 ─────────────────────────────────────
   async getSectList(page = 1, pageSize = 20, search = ''): Promise<any> {
     const filter: any = {};
-    if (search) filter.name = { $regex: search, $options: 'i' };
+    if (search) filter.name = { $regex: escapeRegex(search), $options: 'i' };
 
     const [sects, total] = await Promise.all([
       Sect.find(filter)
@@ -521,7 +523,7 @@ class SectService {
 
     const currentLevel = sect.facilities[facility as keyof typeof sect.facilities] as number;
     if (currentLevel >= 10) throw new AppError(9003, '设施已达最大等级');
-    if (currentLevel >= sect.level) throw new AppError(9005, '宗门等级不足，无法继续升级设施');
+    if (currentLevel > sect.level) throw new AppError(9005, '宗门等级不足，无法继续升级设施');
 
     const cost = currentLevel * 5000 + 5000;
     if (sect.spiritStones < cost) throw new AppError(9005, `需要 ${cost} 灵石`);
@@ -577,6 +579,11 @@ class SectService {
     } catch (e) {
       console.error('[Achievement] Failed to update sect contribute:', e);
     }
+
+    // 每日任务：宗门捐献
+    questService.reportProgress(characterId.toString(), 'daily_donate', 1).catch(() => {});
+    // 每周任务：宗门贡献
+    questService.reportProgress(characterId.toString(), 'weekly_sect_contribute', contribution).catch(() => {});
 
     return { contribution, spiritStonesAdded: amount };
   }
@@ -815,6 +822,7 @@ class SectService {
     return [
       { id: 1, name: '灵泉', description: '浇灌后缩减灵田草药生长时间10分钟', cost: 200, minSectLevel: 1 },
       { id: 2, name: '异火', description: '释放后缩减丹药炼制时间5分钟', cost: 300, minSectLevel: 1 },
+      { id: 3, name: '灵铁', description: '用于装备强化和精炼的必需材料，每份50个', cost: 30, minSectLevel: 1, quantity: 50 },
     ];
   }
 
@@ -841,14 +849,18 @@ class SectService {
 
     if (member.contribution < item.cost) throw new AppError(4001, `贡献不足，需要 ${item.cost} 贡献`);
 
-    // 扣除贡献，发放物品到 pillInventory
+    // 扣除贡献，发放物品
     const char = await Character.findById(characterId);
     if (!char) throw new AppError(2004, '角色不存在');
 
-    const cur = char.pillInventory?.get(item.name) || 0;
-    if (!char.pillInventory) char.pillInventory = new Map();
-    char.pillInventory.set(item.name, cur + 1);
-    char.markModified('pillInventory');
+    if (item.name === '灵铁') {
+      char.carbon = Math.min((char.carbon || 0) + (item.quantity || 50), 9999);
+    } else {
+      const cur = char.pillInventory?.get(item.name) || 0;
+      if (!char.pillInventory) char.pillInventory = new Map();
+      char.pillInventory.set(item.name, cur + 1);
+      char.markModified('pillInventory');
+    }
 
     await Promise.all([
       char.save(),

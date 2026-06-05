@@ -4,6 +4,7 @@ import { useCharacterStore } from '../stores/character'
 import { useUiStore } from '../stores/ui'
 import { getFarmInfo, plantHerbs, harvestHerbs, expandFarm, irrigateFarm } from '../services/gameApi'
 import { formatNumber } from '../utils/format'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import {
   FARM_HERBS,
   FARM_HERB_QUALITIES,
@@ -26,6 +27,8 @@ const availableHerbIds = ref<string[]>([])
 const canExpand = ref(false)
 const expandCost = ref(500)
 const expandCarbonCost = ref(10)
+const showExpandConfirm = ref(false)
+const expandConfirmLoading = ref(false)
 const spiritStones = ref(0)
 const carbon = ref(0)
 
@@ -324,10 +327,15 @@ async function handleIrrigate() {
 }
 
 // 扩地
-async function handleExpand() {
+function handleExpand() {
+  showExpandConfirm.value = true
+}
+async function confirmExpand() {
+  expandConfirmLoading.value = true
   try {
     const res = await expandFarm()
     const data = res.data
+    showExpandConfirm.value = false
     plotCount.value = data.plotCount
     spiritStones.value = data.spiritStones
     carbon.value = data.carbon ?? 0
@@ -336,6 +344,8 @@ async function handleExpand() {
     ui.showToast(`扩地成功！当前 ${data.plotCount} 块地`)
   } catch (e: any) {
     ui.showToast(e.message || '扩地失败')
+  } finally {
+    expandConfirmLoading.value = false
   }
 }
 
@@ -661,5 +671,17 @@ onUnmounted(() => {
       </div>
     </div>
   </Teleport>
+
+  <!-- 扩地确认弹窗 -->
+  <ConfirmDialog
+    :show="showExpandConfirm"
+    title="确认扩地"
+    confirm-text="确认扩地"
+    :loading="expandConfirmLoading"
+    @confirm="confirmExpand"
+    @cancel="showExpandConfirm = false"
+  >
+    <p>确认消耗 <span style="color: #d4a574">{{ formatNumber(expandCost) }}灵石</span> + <span style="color: #d4a574">{{ expandCarbonCost }}灵铁</span> 将灵田扩展至 <span style="color: #6ee7b7">{{ plotCount + 1 }} 块地</span>？</p>
+  </ConfirmDialog>
 </div>
 </template>

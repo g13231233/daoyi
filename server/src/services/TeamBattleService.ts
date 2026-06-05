@@ -36,6 +36,7 @@ interface TeamBattleRoom {
   targetMonsterId: number | null;
   finished: boolean;
   victory: boolean;
+  isEnding: boolean; // guards against concurrent endTeamBattle + restartBattle
   battleStartTime?: number;
   battleEndData?: any; // stored so reconnecting clients can retrieve the result
 }
@@ -201,6 +202,7 @@ export class TeamBattleService {
       targetMonsterId: null,
       finished: false,
       victory: false,
+      isEnding: false,
       battleStartTime: Date.now(),
     };
 
@@ -807,10 +809,11 @@ export class TeamBattleService {
    */
   async endTeamBattle(teamId: string, victory: boolean) {
     const room = this.rooms.get(teamId);
-    if (!room || room.finished) return;
+    if (!room || room.finished || room.isEnding) return;
 
     room.finished = true;
     room.victory = victory;
+    room.isEnding = true;
 
     // Stop all timers
     this.stopAllTimers(room);
@@ -1219,6 +1222,7 @@ export class TeamBattleService {
     const room = this.rooms.get(teamId);
     if (!room) throw new AppError(8001, '战斗房间不存在');
     if (!room.finished) throw new AppError(8005, '当前战斗尚未结束');
+    if (room.isEnding) throw new AppError(8005, '战斗正在结算中');
     if (!room.victory) throw new AppError(8006, '只有胜利后才能再次挑战');
 
     const team = await TeamRoom.findById(new mongoose.Types.ObjectId(teamId));
@@ -1341,6 +1345,7 @@ export class TeamBattleService {
     // Reset room state
     room.finished = false;
     room.victory = false;
+    room.isEnding = false;
     room.battleEndData = undefined;
     room.targetMonsterId = null;
 

@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { CheckinRecord, Character, Equipment, Skill } from '../models';
 import { AppError } from '../middleware';
+import { questService } from './QuestService';
 import {
   DAILY_CHECKIN_REWARDS,
   CHECKIN_TOTAL_DAYS,
@@ -141,6 +142,9 @@ export class CheckinService {
     record.totalDays += 1;
     record.lastSignInDate = today;
     await record.save();
+
+    // 每日任务：每日签到
+    questService.reportProgress(characterId.toString(), 'daily_checkin', 1).catch(() => {});
 
     return {
       month,

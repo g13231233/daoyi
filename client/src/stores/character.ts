@@ -36,7 +36,6 @@ export interface CharacterInfo {
   bagCapacity: number
   unlockedMaps: number[]
   isCultivating: boolean
-  isAdventuring?: boolean
   cultivationStartedAt?: number | null
   cultivationRate?: number
   baseCultivationRate?: number
@@ -59,6 +58,7 @@ export interface CharacterInfo {
   jade?: number
   cardType?: string
   cardExpiresAt?: number | null
+  skillPoints?: number
   equippedSkills?: string[]
   skillSchemeIndex?: number
   sectId?: string | null
@@ -126,9 +126,12 @@ export const useCharacterStore = defineStore('character', () => {
           if (res.data.nameEffect !== undefined) {
             character.value.nameEffect = res.data.nameEffect
           }
-          // Sync adventure & cultivation state
-          character.value.isAdventuring = res.data.isAdventuring ?? false
+          // Sync cultivation state
           character.value.isCultivating = res.data.isCultivating ?? false
+          // Sync skillPoints for red-dot notification
+          if (res.data.skillPoints !== undefined) {
+            character.value.skillPoints = res.data.skillPoints
+          }
           // Sync buff/rate changes (e.g. pill buff expiry)
           character.value.expBoost = res.data.expBoost ?? 0
           character.value.cultivationRate = res.data.cultivationRate

@@ -39,7 +39,13 @@ http.interceptors.response.use(
   },
   (error) => {
     if (error.response?.status === 401) {
-      // Token expired, clear local state
+      const msg: string = error.response?.data?.message || ''
+      if (msg.includes('其他设备')) {
+        // Kicked by another device — show the themed modal instead of silent redirect
+        window.dispatchEvent(new CustomEvent('force-logout'))
+        return Promise.reject(error.response?.data || error)
+      }
+      // Token expired or other auth error — clear state and redirect
       localStorage.removeItem('token')
       localStorage.removeItem('userId')
       localStorage.removeItem('hasCharacter')

@@ -297,16 +297,24 @@ const selectedRarity = computed(() => {
 })
 
 function toggleSkill(id: string) {
+  const skill = skillList.value.find((s: any) => s._id === id)
+  if (!skill) return
+  // 红色及以上稀有度不可合成
+  if (RARITY_ORDER.indexOf(skill.rarity) >= 5) {
+    ui.showToast('红色及以上稀有度无法合成', 'error')
+    return
+  }
   const idx = selectedSkillIds.value.indexOf(id)
   if (idx >= 0) selectedSkillIds.value.splice(idx, 1)
   else selectedSkillIds.value.push(id)
 }
 
 function selectAllSkills() {
-  selectedSkillIds.value = skillList.value.filter((s: any) => !s.locked).map((s: any) => s._id)
+  selectedSkillIds.value = skillList.value.filter((s: any) => !s.locked && RARITY_ORDER.indexOf(s.rarity) < 5).map((s: any) => s._id)
 }
 
 function selectRaritySkills(rarity: string) {
+  if (RARITY_ORDER.indexOf(rarity) >= 5) return
   const group = skillsByRarity.value.find(g => g.rarity === rarity)
   if (!group) return
   for (const s of group.skills) {
@@ -319,6 +327,16 @@ function selectRaritySkills(rarity: string) {
 async function handleSynthesize() {
   if (!sect.value || selectedSkillIds.value.length < 5) {
     ui.showToast('请选择至少5本功法', 'error'); return
+  }
+  // 检查选中功法中是否有红色及以上稀有度
+  const hasRedOrAbove = selectedSkillIds.value.some((id: string) => {
+    const s = skillList.value.find((sk: any) => sk._id === id)
+    return s && RARITY_ORDER.indexOf(s.rarity) >= 5
+  })
+  if (hasRedOrAbove) {
+    ui.showToast('红色及以上稀有度无法合成', 'error')
+    selectedSkillIds.value = []
+    return
   }
   try {
     // 检查是否同一稀有度且正好5本 → 单次合成
@@ -577,8 +595,9 @@ function getEquipPower(equip: any): number {
                 <div class="flex items-center gap-2 mb-1.5">
                   <span class="text-xs font-medium" :style="qualityTextStyle(group.rarity)">{{ group.rarity }}</span>
                   <span class="text-[10px] text-depth-500">x{{ group.skills.length }}</span>
-                  <span class="text-[10px] text-depth-600">可合成 {{ Math.floor(group.skills.length / 5) }} 次</span>
-                  <button v-if="group.skills.length >= 5"
+                  <span v-if="RARITY_ORDER.indexOf(group.rarity) < 5" class="text-[10px] text-depth-600">可合成 {{ Math.floor(group.skills.length / 5) }} 次</span>
+                  <span v-else class="text-[10px] text-crimson-400">不可合成</span>
+                  <button v-if="group.skills.length >= 5 && RARITY_ORDER.indexOf(group.rarity) < 5"
                           class="text-[10px] px-2 py-0.5 rounded bg-jade-400/10 text-jade-400 border border-jade-400/20 ml-auto hover:bg-jade-400/20"
                           @click="selectRaritySkills(group.rarity)">
                     全选

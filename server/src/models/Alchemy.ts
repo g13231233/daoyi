@@ -13,6 +13,7 @@ export interface IAlchemy extends Document {
   exp: number;
   furnaceCount: number;
   furnaces: IFurnaceSlot[];
+  totalRefined: number;
 }
 
 const FurnaceSlotSchema = new Schema<IFurnaceSlot>(
@@ -32,6 +33,7 @@ const AlchemySchema = new Schema<IAlchemy>(
     exp: { type: Number, default: 0 },
     furnaceCount: { type: Number, default: 1 },
     furnaces: { type: [FurnaceSlotSchema], default: [{ index: 0, pillName: null, herbName: null, startedAt: null }] },
+    totalRefined: { type: Number, default: 0 },
   },
   { timestamps: true }
 );

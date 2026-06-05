@@ -3,6 +3,7 @@ import { MarketListing, Character, Equipment, Skill } from '../models';
 import { AppError } from '../middleware';
 import { PILL_CONFIG, ALL_SKILLS } from '../types/game';
 import { mailService } from './MailService';
+import { questService } from './QuestService';
 import { sectService } from './SectService';
 import { monthlyCardService } from './MonthlyCardService';
 
@@ -13,6 +14,16 @@ const MAX_DAILY_LISTINGS = 50;
 const SLOT_EXPAND_BASE_STONES = 500;
 const SLOT_EXPAND_BASE_CARBON = 10;
 const SLOT_EXPAND_BASE_JADE = 1; // 10次以上每次扩展递增1仙玉
+
+const CHINA_TZ_OFFSET = 8 * 60 * 60 * 1000;
+
+/** 获取 UTC+8 今日凌晨的 UTC 时间戳 */
+function chinaMidnight(): Date {
+  const now = Date.now();
+  const chinaMs = now + CHINA_TZ_OFFSET;
+  const dayStart = Math.floor(chinaMs / 86400000) * 86400000 - CHINA_TZ_OFFSET;
+  return new Date(dayStart);
+}
 
 export class MarketService {
   /**
@@ -38,8 +49,7 @@ export class MarketService {
     }
 
     // Check daily listing count (anti-spam)
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
+    const todayStart = chinaMidnight();
     const todayListings = await MarketListing.countDocuments({
       sellerId: characterId,
       createdAt: { $gte: todayStart },
@@ -222,6 +232,9 @@ export class MarketService {
 
     await listing.save();
 
+    // 每日任务：坊市交易（上架）
+    questService.reportProgress(characterId.toString(), 'daily_market', 1).catch(() => {});
+
     return {
       id: listing._id,
       itemType,
@@ -297,9 +310,8 @@ export class MarketService {
     // Calculate total cost (round to avoid seller precision loss on partial buys)
     const totalCost = Math.round(listing.price * buyQuantity / listing.quantity);
 
-    // Check daily spending limit
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    // Check daily spending limit (UTC+8 时区)
+    const today = chinaMidnight();
     const isNewDay = !buyer.dailyMarketDate || buyer.dailyMarketDate.getTime() !== today.getTime();
     const effectiveDailySpent = isNewDay ? 0 : (buyer.dailyMarketSpent || 0);
     if (effectiveDailySpent + totalCost > MAX_DAILY_SPENT) {
@@ -309,6 +321,52 @@ export class MarketService {
     if (buyer.spiritStones < totalCost) {
       throw new AppError(9014, '灵石不足');
     }
+
+    // Calculate remaining AFTER this purchase
+    const remaining = listing.quantity - buyQuantity;
+
+    // Step 1: Atomically deduct from listing — reserve the item
+    const wasSold = remaining <= 0;
+    let updatedListing: any;
+    if (wasSold) {
+      updatedListing = await MarketListing.findOneAndUpdate(
+        { _id: listingId, status: 'active', quantity: { $gte: buyQuantity } },
+        { $set: { status: 'sold', buyerId, buyerName: buyer.name } },
+        { new: true }
+      );
+    } else {
+      updatedListing = await MarketListing.findOneAndUpdate(
+        { _id: listingId, status: 'active', quantity: { $gte: buyQuantity } },
+        { $inc: { quantity: -buyQuantity, price: -totalCost } },
+        { new: true }
+      );
+    }
+    if (!updatedListing) {
+      throw new AppError(9012, '物品已被其他玩家购买');
+    }
+
+    // Step 2: Atomically deduct buyer's spiritStones
+    const updateFields: any = {
+      $inc: { spiritStones: -totalCost, dailyMarketSpent: totalCost },
+    };
+    if (isNewDay) {
+      updateFields.$set = { dailyMarketDate: today };
+    }
+    const updatedBuyer = await Character.findOneAndUpdate(
+      { _id: buyerId, spiritStones: { $gte: totalCost } },
+      updateFields,
+      { new: true }
+    );
+    if (!updatedBuyer) {
+      // Refund: restore listing since buyer couldn't pay (race guard)
+      if (wasSold) {
+        await MarketListing.findByIdAndUpdate(listingId, { $set: { status: 'active', buyerId: null, buyerName: null } });
+      } else {
+        await MarketListing.findByIdAndUpdate(listingId, { $inc: { quantity: buyQuantity, price: totalCost } });
+      }
+      throw new AppError(9014, '灵石不足');
+    }
+    buyer.spiritStones = updatedBuyer.spiritStones;
 
     // Build mail attachment for buyer
     const buyAttachment: any = {
@@ -337,23 +395,6 @@ export class MarketService {
       [buyAttachment],
     );
 
-    // Deduct spiritStones and update daily spent atomically (reset if new day)
-    const updateFields: any = {
-      $inc: { spiritStones: -totalCost, dailyMarketSpent: totalCost },
-    };
-    if (isNewDay) {
-      updateFields.$set = { dailyMarketDate: today };
-    }
-    const updatedBuyer = await Character.findOneAndUpdate(
-      { _id: buyerId, spiritStones: { $gte: totalCost } },
-      updateFields,
-      { new: true }
-    );
-    if (!updatedBuyer) {
-      throw new AppError(9014, '灵石不足');
-    }
-    buyer.spiritStones = updatedBuyer.spiritStones;
-
     // Pay seller (tax based on seller's card, not buyer's)
     const sellerCardBenefits = await monthlyCardService.getCardBenefits(listing.sellerId);
     const taxReduction = sellerCardBenefits?.marketTaxReduction || 0;
@@ -363,22 +404,22 @@ export class MarketService {
 
     await Character.findByIdAndUpdate(listing.sellerId, { $inc: { spiritStones: sellerPayout } });
 
-    // Update listing
-    const remaining = listing.quantity - buyQuantity;
-    if (remaining <= 0) {
-      listing.buyerId = buyerId;
-      listing.buyerName = buyer.name;
-      listing.status = 'sold';
-    } else {
-      listing.quantity = remaining;
-      listing.price = listing.price - totalCost;
-    }
-    await listing.save();
+    // Send sale notification to seller
+    const itemName = buyAttachment.name;
+    mailService.sendMail(
+      listing.sellerId,
+      '坊市物品出售通知',
+      `您在坊市上架的「${itemName}」×${buyQuantity} 已售出，扣除税费 ${tax} 灵石后，获得 ${sellerPayout} 灵石。`,
+      [],
+    ).catch((e) => console.error('[Market] sendMail failed:', e));
 
     // 宗门每日任务：坊市采购
     if (buyer.sectId) {
       sectService.updateMissionProgress(buyerId, 'daily', 6, 1).catch(() => {});
     }
+
+    // 每日任务：坊市交易（购买）
+    questService.reportProgress(buyerId.toString(), 'daily_market', 1).catch(() => {});
 
     return {
       message: '购买成功',
@@ -563,9 +604,8 @@ export class MarketService {
 
     const activeCount = await MarketListing.countDocuments({ sellerId: characterId, status: 'active' });
 
-    // Reset daily spent if new day
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    // Reset daily spent if new day (UTC+8 时区)
+    const today = chinaMidnight();
     let dailySpent = character.dailyMarketSpent || 0;
     if (!character.dailyMarketDate || character.dailyMarketDate.getTime() !== today.getTime()) {
       dailySpent = 0;

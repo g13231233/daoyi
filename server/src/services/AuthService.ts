@@ -1,6 +1,7 @@
 import { Character, User, Counter } from '../models';
 import { hashPassword, comparePassword, signToken } from '../utils';
 import { AppError } from '../middleware';
+import { kickStaleUserSessions } from '../socket';
 
 const LOCK_THRESHOLD = 5;
 const LOCK_DURATION_MINUTES = 15;
@@ -60,13 +61,20 @@ export class AuthService {
     // Verify password
     const isPasswordValid = await comparePassword(password, user.password);
     if (!isPasswordValid) {
-      user.loginAttempts += 1;
+      // 原子自增 loginAttempts，防止并发绕过锁
+      const updated = await User.findOneAndUpdate(
+        { _id: user._id, loginAttempts: { $lt: LOCK_THRESHOLD } },
+        { $inc: { loginAttempts: 1 } },
+        { new: true }
+      );
 
-      if (user.loginAttempts >= LOCK_THRESHOLD) {
-        user.lockedUntil = new Date(Date.now() + LOCK_DURATION_MINUTES * 60 * 1000);
+      if (updated && updated.loginAttempts >= LOCK_THRESHOLD) {
+        // 刚达到阈值，锁定账号
+        await User.findByIdAndUpdate(user._id, {
+          $set: { lockedUntil: new Date(Date.now() + LOCK_DURATION_MINUTES * 60 * 1000) },
+        });
       }
 
-      await user.save();
       throw new AppError(1002, '用户名或密码错误');
     }
 
@@ -79,14 +87,21 @@ export class AuthService {
       user.uid = await this.getNextUid();
     }
 
-    // Increment tokenVersion to invalidate previous sessions
-    user.tokenVersion = (user.tokenVersion ?? 0) + 1;
-    await user.save();
+    // Increment tokenVersion atomically to invalidate previous sessions
+    const updatedUser = await User.findByIdAndUpdate(
+      user._id,
+      { $inc: { tokenVersion: 1 } },
+      { new: true },
+    );
+    const newTokenVersion = updatedUser?.tokenVersion ?? (user.tokenVersion ?? 0) + 1;
+
+    // Immediately kick all existing sockets from other devices
+    kickStaleUserSessions(user._id.toString(), newTokenVersion);
 
     // Check if character exists
     const character = await Character.findOne({ userId: user._id });
 
-    const token = signToken({ userId: user._id.toString(), username: user.username, role: user.role, tokenVersion: user.tokenVersion });
+    const token = signToken({ userId: user._id.toString(), username: user.username, role: user.role, tokenVersion: newTokenVersion });
 
     return {
       token,

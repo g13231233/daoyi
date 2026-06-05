@@ -1,18 +1,27 @@
 import mongoose from 'mongoose';
 import { DailyRecord, Skill, Character, Equipment } from '../models';
 import { AppError } from '../middleware';
-import { ALL_SKILLS, SKILL_ID_MAP, PILL_CONFIG } from '../types/game';
+import { ALL_SKILLS, SKILL_ID_MAP, PILL_CONFIG, PILL_QUALITIES } from '../types/game';
 import { sectService } from './SectService';
 import { randomInt } from '../utils';
+
+const CHINA_TZ_OFFSET = 8 * 60 * 60 * 1000;
+
+function getChinaDateStr(): string {
+  const now = Date.now() + CHINA_TZ_OFFSET;
+  const china = new Date(now);
+  const y = china.getUTCFullYear();
+  const m = String(china.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(china.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 export class ShopService {
   /**
    * Get free draw status
    */
   async getStatus(characterId: mongoose.Types.ObjectId) {
-    const d = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const today = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+    const today = getChinaDateStr();
     const dailyRecord = await DailyRecord.findOne({ characterId, date: today });
 
     return {
@@ -26,21 +35,13 @@ export class ShopService {
    */
   async drawSkill(characterId: mongoose.Types.ObjectId, paid: boolean = false) {
     if (paid) {
-      // Paid draw: 原子扣减功法残卷，防止并发
+      // Paid draw: 原子扣减，条件不满足就不扣，无需回滚
       const result = await Character.findOneAndUpdate(
-        { _id: characterId },
+        { _id: characterId, 'pillInventory.功法残卷': { $gte: 1 } },
         { $inc: { 'pillInventory.功法残卷': -1 } },
         { new: true }
       );
-      if (!result) throw new AppError(2004, '角色不存在');
-      // 检查扣减后是否负值（残卷不足）
-      if ((result.pillInventory?.get('功法残卷') || -1) < 0) {
-        await Character.findOneAndUpdate(
-          { _id: characterId, 'pillInventory.功法残卷': { $lt: 0 } },
-          { $inc: { 'pillInventory.功法残卷': 1 } }
-        );
-        throw new AppError(8002, '功法残卷不足');
-      }
+      if (!result) throw new AppError(8002, '功法残卷不足');
       // 清理零值
       if (result.pillInventory?.get('功法残卷') === 0) {
         result.pillInventory.delete('功法残卷');
@@ -53,9 +54,7 @@ export class ShopService {
     }
 
     // Free draw
-    const d = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const today = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+    const today = getChinaDateStr();
     let dailyRecord = await DailyRecord.findOne({ characterId, date: today });
 
     if (!dailyRecord || !dailyRecord.freeDrawSkill) {
@@ -69,7 +68,7 @@ export class ShopService {
       return result;
     }
 
-    throw new AppError(8001, '免费抽取已用完，下次重置时间早上6点');
+    throw new AppError(8001, '免费抽取已用完，下次重置时间凌晨0点');
   }
 
   /**
@@ -77,20 +76,14 @@ export class ShopService {
    */
   async drawPill(characterId: mongoose.Types.ObjectId, paid: boolean = false) {
     if (paid) {
-      // Paid draw: 原子扣减天机密令，防止并发
+      // Paid draw: 原子扣减，条件不满足就不扣，无需回滚
       const result = await Character.findOneAndUpdate(
-        { _id: characterId },
+        { _id: characterId, 'pillInventory.天机密令': { $gte: 1 } },
         { $inc: { 'pillInventory.天机密令': -1 } },
         { new: true }
       );
-      if (!result) throw new AppError(2004, '角色不存在');
-      if ((result.pillInventory?.get('天机密令') || -1) < 0) {
-        await Character.findOneAndUpdate(
-          { _id: characterId, 'pillInventory.天机密令': { $lt: 0 } },
-          { $inc: { 'pillInventory.天机密令': 1 } }
-        );
-        throw new AppError(8002, '天机密令不足');
-      }
+      if (!result) throw new AppError(8002, '天机密令不足');
+      // 清理零值
       if (result.pillInventory?.get('天机密令') === 0) {
         result.pillInventory.delete('天机密令');
         result.markModified('pillInventory');
@@ -101,9 +94,7 @@ export class ShopService {
     }
 
     // Free draw
-    const d = new Date();
-    const pad = (n: number) => String(n).padStart(2, '0');
-    const today = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+    const today = getChinaDateStr();
     let dailyRecord = await DailyRecord.findOne({ characterId, date: today });
 
     if (!dailyRecord || !dailyRecord.freeDrawPill) {
@@ -117,7 +108,7 @@ export class ShopService {
       return result;
     }
 
-    throw new AppError(8001, '免费抽取已用完，下次重置时间早上6点');
+    throw new AppError(8001, '免费抽取已用完，下次重置时间凌晨0点');
   }
 
   private async generateSkillDraw(characterId: mongoose.Types.ObjectId, isFree: boolean, isPaid: boolean = false) {
@@ -128,23 +119,20 @@ export class ShopService {
     const rand = Math.random();
 
     if (isPaid) {
-      // Better quality odds for paid draw
-      if (rand < 0.15) quality = '白色';
-      else if (rand < 0.30) quality = '绿色';
-      else if (rand < 0.50) quality = '蓝色';
-      else if (rand < 0.70) quality = '紫色';
-      else if (rand < 0.85) quality = '金色';
-      else if (rand < 0.95) quality = '红色';
+      // 残卷抽取概率
+      if (rand < 0.03) quality = '白色';
+      else if (rand < 0.35) quality = '绿色';
+      else if (rand < 0.64) quality = '蓝色';
+      else if (rand < 0.84) quality = '紫色';
+      else if (rand < 0.96) quality = '金色';
+      else if (rand < 0.99) quality = '红色';
       else quality = '彩色';
     } else {
-      // Free draw quality probability
-      if (rand < 0.40) quality = '白色';
-      else if (rand < 0.65) quality = '绿色';
-      else if (rand < 0.82) quality = '蓝色';
-      else if (rand < 0.92) quality = '紫色';
-      else if (rand < 0.97) quality = '金色';
-      else if (rand < 0.995) quality = '红色';
-      else quality = '彩色';
+      // 免费抽取概率
+      if (rand < 0.50) quality = '白色';
+      else if (rand < 0.80) quality = '绿色';
+      else if (rand < 0.94) quality = '蓝色';
+      else quality = '紫色';
     }
 
     // Assign skill ID
@@ -174,7 +162,30 @@ export class ShopService {
   }
 
   private async generatePillDraw(characterId: mongoose.Types.ObjectId, isFree: boolean) {
-    const pillNames = Object.keys(PILL_CONFIG);
+    // 先按概率抽取品质
+    let targetQuality: number;
+    const rand = Math.random();
+    if (isFree) {
+      // 免费抽取概率
+      if (rand < 0.40) targetQuality = 0;      // 白色
+      else if (rand < 0.70) targetQuality = 1; // 绿色
+      else if (rand < 0.88) targetQuality = 2; // 蓝色
+      else targetQuality = 3;                   // 紫色
+    } else {
+      // 密令抽取概率
+      if (rand < 0.03) targetQuality = 0;      // 白色
+      else if (rand < 0.35) targetQuality = 1; // 绿色
+      else if (rand < 0.64) targetQuality = 2; // 蓝色
+      else if (rand < 0.84) targetQuality = 3; // 紫色
+      else if (rand < 0.96) targetQuality = 4; // 金色
+      else if (rand < 0.99) targetQuality = 5; // 红色
+      else targetQuality = 6;                   // 彩色
+    }
+
+    // 从该品质的丹药池中随机选取一种
+    const pillNames = Object.keys(PILL_CONFIG).filter(
+      name => PILL_QUALITIES[name] === targetQuality
+    );
     const pillName = pillNames[randomInt(0, pillNames.length - 1)];
 
     // Add pill to character's pillInventory
@@ -199,9 +210,10 @@ export class ShopService {
       sectService.updateMissionProgress(characterId, 'daily', 8, 1).catch(() => {});
     }
 
+    const QUALITY_NAMES = ['白色', '绿色', '蓝色', '紫色', '金色', '红色', '彩色'];
     return {
       name: pillName,
-      quality: null,
+      quality: QUALITY_NAMES[targetQuality],
       quantity: 1,
       isFree,
     };

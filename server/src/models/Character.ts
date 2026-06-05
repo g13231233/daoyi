@@ -1,28 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
-export interface AdventureItem {
-  type: 'equipment' | 'pill' | 'skill' | 'material' | 'item';
-  itemId: string;
-  name: string;
-  quantity: number;
-  quality?: string;
-  data?: any;
-}
-
-export interface AdventureLogEntry {
-  timestamp: Date;
-  timeLabel: string;
-  location: string;
-  title: string;
-  description: string;
-  rewards: {
-    exp?: number;
-    spiritStones?: number;
-    items?: string[];
-  };
-  eventType: string;
-}
-
 export interface ICharacter extends Document {
   userId: mongoose.Types.ObjectId;
   name: string;
@@ -45,6 +22,7 @@ export interface ICharacter extends Document {
   cultivationStartedAt: Date | null;
   lastOnlineAt: Date;
   offlineExp: number;
+  totalCultivationMinutes: number;
   pillBuffs: Array<{
     pillId: string;
     name: string;
@@ -76,10 +54,6 @@ export interface ICharacter extends Document {
   sectLeaveAt: Date | null;
   skillPoints: number;
   skillTree: Map<string, number>;
-  isAdventuring: boolean;
-  adventureStartedAt: Date | null;
-  adventureItems: AdventureItem[];
-  adventureLog: AdventureLogEntry[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -178,6 +152,10 @@ const CharacterSchema = new Schema<ICharacter>(
       type: Number,
       default: 0,
     },
+    totalCultivationMinutes: {
+      type: Number,
+      default: 0,
+    },
     pillBuffs: [{
       pillId: { type: String, required: true },
       name: { type: String, required: true },
@@ -209,29 +187,6 @@ const CharacterSchema = new Schema<ICharacter>(
     sectLeaveAt: { type: Date, default: null },
     skillPoints: { type: Number, default: 0 },
     skillTree: { type: Map, of: Number, default: {} },
-    isAdventuring: { type: Boolean, default: false },
-    adventureStartedAt: { type: Date, default: null },
-    adventureItems: [{
-      type: { type: String, enum: ['equipment', 'pill', 'skill', 'material', 'item'], required: true },
-      itemId: { type: String, default: '' },
-      name: { type: String, required: true },
-      quantity: { type: Number, default: 1 },
-      quality: String,
-      data: Schema.Types.Mixed,
-    }],
-    adventureLog: [{
-      timestamp: { type: Date, required: true },
-      timeLabel: { type: String, required: true },
-      location: { type: String, required: true },
-      title: { type: String, required: true },
-      description: { type: String, required: true },
-      rewards: {
-        exp: Number,
-        spiritStones: Number,
-        items: [String],
-      },
-      eventType: { type: String, required: true },
-    }],
   },
   {
     timestamps: true,

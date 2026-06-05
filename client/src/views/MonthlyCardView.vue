@@ -19,7 +19,7 @@ async function handlePurchase(cardType: 'monthly' | 'quarterly' | 'yearly') {
         store.syncFromServer({
           cardType: res.data.cardType,
           isActive: true,
-          remainingDays: Math.max(0, Math.ceil((res.data.expiresAt - Date.now()) / 86400000)),
+          remainingDays: res.data.remainingDays,
           expiresAt: res.data.expiresAt,
         })
       }

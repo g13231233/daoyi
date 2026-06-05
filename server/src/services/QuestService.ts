@@ -1,4 +1,5 @@
 import { QuestProgress, IQuestProgress } from '../models/QuestProgress';
+import { Achievement } from '../models/Achievement';
 import { Character } from '../models/Character';
 import { Equipment } from '../models/Equipment';
 import { MapProgress } from '../models/MapProgress';
@@ -13,6 +14,38 @@ import {
 } from '../data/quests';
 
 const REALMS = ['练气', '筑基', '金丹', '元婴', '化神', '炼虚', '合体', '大乘', '渡劫', '仙尊', '圣尊', '道尊'];
+
+const CHINA_TZ_OFFSET = 8 * 60 * 60 * 1000;
+
+/**
+ * 获取 UTC+8 时区的日期字符串 YYYY-MM-DD
+ */
+function getChinaDateStr(date?: Date): string {
+  const ms = (date || new Date()).getTime() + CHINA_TZ_OFFSET;
+  const china = new Date(ms);
+  const y = china.getUTCFullYear();
+  const m = String(china.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(china.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * 获取 UTC+8 时区的 ISO 周数
+ */
+function getChinaWeekInfo(date?: Date): { year: number; week: number } {
+  const ms = (date || new Date()).getTime() + CHINA_TZ_OFFSET;
+  const china = new Date(ms);
+  const temp = new Date(china.valueOf());
+  const dayNum = (china.getUTCDay() + 6) % 7;
+  temp.setUTCDate(temp.getUTCDate() - dayNum + 3);
+  const firstThursday = temp.valueOf();
+  temp.setUTCMonth(0, 1);
+  if (temp.getUTCDay() !== 4) {
+    temp.setUTCMonth(0, 1 + ((4 - temp.getUTCDay()) + 7) % 7);
+  }
+  const weekNum = 1 + Math.ceil((firstThursday - temp.valueOf()) / 604800000);
+  return { year: china.getUTCFullYear(), week: weekNum };
+}
 
 class QuestService {
   /**
@@ -38,31 +71,17 @@ class QuestService {
   }
 
   /**
-   * 获取日期字符串 YYYY-MM-DD
+   * 获取日期字符串 YYYY-MM-DD（UTC+8）
    */
   private getDateStr(d?: Date): string {
-    const date = d || new Date();
-    const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
+    return getChinaDateStr(d);
   }
 
   /**
-   * 获取 ISO 周数
+   * 获取 ISO 周数（UTC+8）
    */
   private getWeekInfo(d?: Date): { year: number; week: number } {
-    const date = d || new Date();
-    const temp = new Date(date.valueOf());
-    const dayNum = (date.getDay() + 6) % 7;
-    temp.setDate(temp.getDate() - dayNum + 3);
-    const firstThursday = temp.valueOf();
-    temp.setMonth(0, 1);
-    if (temp.getDay() !== 4) {
-      temp.setMonth(0, 1 + ((4 - temp.getDay()) + 7) % 7);
-    }
-    const weekNum = 1 + Math.ceil((firstThursday - temp.valueOf()) / 604800000);
-    return { year: date.getFullYear(), week: weekNum };
+    return getChinaWeekInfo(d);
   }
 
   /**
@@ -108,20 +127,25 @@ class QuestService {
     if (!char) throw new AppError(2003, '角色不存在');
 
     // 并发查询各系统进度
-    const [equips, mapProgress, farm, alchemy, tower, arena] = await Promise.all([
+    const [equips, mapProgress, farm, alchemy, tower, arena, achievement] = await Promise.all([
       Equipment.find({ characterId }).lean(),
       MapProgress.find({ characterId }).lean(),
       Farm.findOne({ characterId }).lean(),
       Alchemy.findOne({ characterId }).lean(),
       TowerProgress.findOne({ characterId }).lean(),
       ArenaRanking.findOne({ characterId }).lean(),
+      Achievement.findOne({ characterId }).lean(),
     ]);
 
-    const equippedSlots = equips.filter(e => (e as any).equipped);
-    const completedMaps = new Set(mapProgress.filter((m: any) => m.completed).map((m: any) => m.mapId));
+    const equippedSlots = equips.filter(e => (e as any).isEquipped);
+    const completedMaps = new Set(mapProgress.filter((m: any) => m.isCleared).map((m: any) => m.mapId));
+
+    // 获取仙界首领参与次数（检查 boss_1 和 boss_10 两个成就）
+    const bossEntries = (achievement as any)?.entries?.filter((e: any) => e.achievementId === 'boss_1' || e.achievementId === 'boss_10') || [];
+    const bossKillCount = bossEntries.reduce((sum: number, e: any) => sum + (e.progress || 0), 0);
 
     // 生成主线任务列表
-    const mainQuests = this.buildMainQuestList(record, char, equippedSlots, completedMaps, farm, alchemy, tower, arena);
+    const mainQuests = this.buildMainQuestList(record, char, equippedSlots, completedMaps, farm, alchemy, tower, arena, bossKillCount);
 
     // 生成每日任务列表
     const dailyQuests = this.buildDailyQuestList(record);
@@ -164,6 +188,7 @@ class QuestService {
     alchemy: any,
     tower: any,
     arena: any,
+    bossKillCount: number = 0,
   ) {
     return MAIN_QUESTS.map((q, idx) => {
       const isClaimed = record.claimedMainQuests.includes(q.id);
@@ -173,7 +198,7 @@ class QuestService {
       if (isClaimed) {
         isCompleted = true;
       } else if (isCurrentOrPast) {
-        isCompleted = this.checkMainCondition(q, char, equippedSlots, completedMaps, farm, alchemy, tower, arena);
+        isCompleted = this.checkMainCondition(q, char, equippedSlots, completedMaps, farm, alchemy, tower, arena, bossKillCount);
       }
 
       return {
@@ -199,6 +224,7 @@ class QuestService {
     alchemy: any,
     tower: any,
     arena: any,
+    bossKillCount: number = 0,
   ): boolean {
     const { type, target, targetId } = quest.condition;
 
@@ -214,8 +240,16 @@ class QuestService {
         return realmIdx > 0; // 已经突破到下一个境界
       }
       case 'cultivate_time': {
-        // 检查角色是否修炼过（修炼过就算满足）
-        return !!(char.isCultivating || char.cultivationStartedAt || char.offlineExp > 0);
+        // 累计修炼时间达标（单位：分钟）
+        if ((char.totalCultivationMinutes || 0) >= target) return true;
+        // 兼容旧数据：离线修炼过算满足
+        if (char.offlineExp > 0) return true;
+        // 当前修炼会话够长
+        if (char.isCultivating && char.cultivationStartedAt) {
+          const elapsedMinutes = (Date.now() - new Date(char.cultivationStartedAt).getTime()) / 60000;
+          if (elapsedMinutes >= target) return true;
+        }
+        return false;
       }
       case 'equip_all_slots': {
         return equippedSlots.length >= target;
@@ -254,10 +288,14 @@ class QuestService {
         return (farm as any)?.level >= target;
       }
       case 'heaven_boss': {
-        // 只要参与过仙界首领（通过挑战次数判断）
-        // 简化：用角色的 jade 字段近似，或直接为已解锁地图的玩家开放
-        // 由于仙界首领数据在另一个表，这里通过地图完成情况近似判断
-        return completedMaps.size >= 6 || (arena as any)?.rank < 9000;
+        // 参与过仙界首领（通过成就系统记录）
+        return bossKillCount > 0;
+      }
+      case 'has_item': {
+        const itemName = targetId as string;
+        if (!itemName) return false;
+        return (char.materialInventory?.get(itemName) || 0) > 0
+            || (char.pillInventory?.get(itemName) || 0) > 0;
       }
       default:
         return false;
@@ -377,15 +415,18 @@ class QuestService {
 
     // 重新校验条件
     const equips = await Equipment.find({ characterId: character._id.toString() }).lean();
-    const equippedSlots = equips.filter(e => (e as any).equipped);
+    const equippedSlots = equips.filter(e => (e as any).isEquipped);
     const mapProgress = await MapProgress.find({ characterId: character._id.toString() }).lean();
-    const completedMaps = new Set(mapProgress.filter((m: any) => m.completed).map((m: any) => m.mapId));
+    const completedMaps = new Set(mapProgress.filter((m: any) => m.isCleared).map((m: any) => m.mapId));
     const farm = await Farm.findOne({ characterId: character._id.toString() }).lean();
     const alchemy = await Alchemy.findOne({ characterId: character._id.toString() }).lean();
     const tower = await TowerProgress.findOne({ characterId: character._id.toString() }).lean();
     const arena = await ArenaRanking.findOne({ characterId: character._id.toString() }).lean();
+    const achievement = await Achievement.findOne({ characterId: character._id.toString() }).lean();
+    const bossEntries = (achievement as any)?.entries?.filter((e: any) => e.achievementId === 'boss_1' || e.achievementId === 'boss_10') || [];
+    const bossKillCount = bossEntries.reduce((sum: number, e: any) => sum + (e.progress || 0), 0);
 
-    const isCompleted = this.checkMainCondition(quest, character, equippedSlots, completedMaps, farm, alchemy, tower, arena);
+    const isCompleted = this.checkMainCondition(quest, character, equippedSlots, completedMaps, farm, alchemy, tower, arena, bossKillCount);
     if (!isCompleted) throw new AppError(9705, '任务条件未满足');
 
     // 发放奖励
@@ -403,7 +444,6 @@ class QuestService {
     return {
       rewards: quest.rewards,
       newMainQuestIndex: record.mainQuestIndex,
-      mainQuestIndex: record.mainQuestIndex,
     };
   }
 

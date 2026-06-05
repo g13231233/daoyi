@@ -51,6 +51,7 @@ export class DaoYiService {
         arena.currentHolder = null;
         arena.holdStartTime = null;
         arena.cooldownUntil = new Date(Date.now() + COOLDOWN_DURATION_MS);
+        arena.cooldownNotified = false;
         arena.challengeCounts = new Map();
         await arena.save();
       }
@@ -90,6 +91,22 @@ export class DaoYiService {
       cooldownRemaining = Math.max(0, arena.cooldownUntil.getTime() - Date.now());
       if (cooldownRemaining <= 0) {
         arena.cooldownUntil = null;
+        // 冷却结束，通知全服玩家可占领
+        if (!arena.cooldownNotified) {
+          arena.cooldownNotified = true;
+          try {
+            const io = getIO();
+            io.emit('chat:message', {
+              channel: 'world',
+              from: '系统',
+              content: '道奕擂台已平息，各位道友速去占领！',
+              time: new Date().toISOString(),
+              segments: [
+                { text: '道奕擂台已平息，各位道友速去占领！', color: '#d4a574' },
+              ],
+            });
+          } catch { /* ignore */ }
+        }
         await arena.save();
       }
     }
@@ -201,9 +218,6 @@ export class DaoYiService {
     if (!result || result.currentHolder?.toString() !== characterId.toString()) {
       throw new AppError(6101, '擂台已被占领');
     }
-
-    // Increment successful occupation count
-    await Character.findByIdAndUpdate(characterId, { $inc: { daoYiOccupyCount: 1 } });
 
     return { success: true };
   }

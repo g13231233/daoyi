@@ -415,8 +415,8 @@ export const NAV_ITEMS = [
   { id: 'bag', label: '包裹', icon: '🎒', path: '/bag' },
   { id: 'quest', label: '任务', icon: '📜', path: '/quest' },
   { id: 'map', label: '地图', icon: '🗺️', path: '/map' },
-  { id: 'adventure', label: '历练', icon: '🌄', path: '/adventure' },
   { id: 'sect', label: '宗门', icon: '🏛️', path: '/sect' },
+  { id: 'skill-tree', label: '悟道图', icon: '🌳', path: '/skill-tree' },
   { id: 'tower', label: '通天塔', icon: '🗼', path: '/tower' },
   { id: 'treasure', label: '灵宝阁', icon: '💎', path: '/treasure' },
   { id: 'arena', label: '斩仙台', icon: '⚔️', path: '/arena' },
@@ -429,12 +429,21 @@ export const NAV_ITEMS = [
   { id: 'achievement', label: '成就', icon: '🎯', path: '/achievements' },
   { id: 'mail', label: '邮箱', icon: '✉️', path: '/mail' },
   { id: 'monthly-card', label: '月卡', icon: '💫', path: '/monthly-card' },
-  { id: 'skill-tree', label: '悟道图', icon: '🌳', path: '/skill-tree' },
 ]
 
 // Maps notification types to nav item IDs for red dot display
 export const NAV_NOTIFICATION_MAP: Record<string, string> = {
   mail: 'mail',
+  quest: 'quest',
+  map: 'map',
+  'skill-tree': 'skill-tree',
+  treasure: 'treasure',
+  farm: 'farm',
+  alchemy: 'alchemy',
+  shop: 'shop',
+  title: 'title',
+  achievement: 'achievement',
+  checkin: 'checkin',
 }
 
 export const API_BASE = '/api'

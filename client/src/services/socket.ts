@@ -47,16 +47,22 @@ export function connectSocket(token: string): Socket {
   return socket
 }
 
-/** Clear auth state, notify user, and redirect to login */
+/**
+ * Forced logout: clean up socket, then notify App.vue to show a themed modal.
+ * The modal handles clearing auth state and redirecting to login on user confirmation.
+ */
 function forceLogout() {
-  localStorage.removeItem('token')
-  localStorage.removeItem('userId')
-  localStorage.removeItem('hasCharacter')
-  localStorage.removeItem('characterName')
-  localStorage.removeItem('characterId')
-  // 弹出提示让用户知晓，然后强制重定向
-  alert('您的账号已在其他设备登录，即将返回登录界面')
-  window.location.href = '/login'
+  // Stop reconnection and clean up socket listeners
+  if (socket) {
+    socket.off('connect')
+    socket.off('disconnect')
+    socket.off('force_logout')
+    socket.off('connect_error')
+    socket.disconnect()
+    socket = null
+  }
+  // Tell App.vue to show the force-logout modal
+  window.dispatchEvent(new CustomEvent('force-logout'))
 }
 
 export function disconnectSocket() {

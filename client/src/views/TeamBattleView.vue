@@ -222,7 +222,7 @@ function handleRetreat() {
       <!-- Result -->
       <BattleResult v-if="teamBattle.battleResult.value" :result="teamBattle.battleResult.value"
                     :map-id="teamBattle.mapId.value"
-                    :character-id="myCharacterId"
+                    :character-id="myCharacterId" restart-delay="5"
                     @go-back="handleGoBack"
                     @restart="teamBattle.restartBattle" />
     </template>

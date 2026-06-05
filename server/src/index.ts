@@ -1,16 +1,18 @@
-import { httpServer } from './app';
+import mongoose from 'mongoose';
 import { config } from './config';
+import { httpServer } from './app';
 import { connectDatabase } from './config/database';
 import { getRedis } from './config/redis';
 import { initJobs } from './jobs';
 import { arenaService } from './services';
 import { TeamRoom, Character } from './models';
+import { getIO } from './socket';
 
 async function main() {
   try {
     // Connect to database
     await connectDatabase();
-    console.log(`[Server] MongoDB connected: ${config.mongodbUri}`);
+    console.log('[Server] MongoDB connected.');
 
     // Warn if JWT_SECRET is using default value in production
     if (!process.env.JWT_SECRET) {
@@ -30,14 +32,6 @@ async function main() {
       console.log(`[Server] Reset ${stuckTeams.modifiedCount} team(s) stuck in fighting status from previous session`);
     }
 
-    // Reset characters stuck in adventuring from last server shutdown (timers were lost)
-    const stuckAdventurers = await Character.updateMany(
-      { isAdventuring: true },
-      { $set: { isAdventuring: false, adventureStartedAt: null, adventureItems: [], adventureLog: [] } }
-    );
-    if (stuckAdventurers.modifiedCount > 0) {
-      console.log(`[Server] Reset ${stuckAdventurers.modifiedCount} character(s) stuck in adventuring from previous session`);
-    }
 
     // Migrate existing characters' maxStamina from 1000 → 200
     const migrateResult = await Character.updateMany(
@@ -82,20 +76,60 @@ main();
  */
 function shutdown(signal: string) {
   console.log(`[Server] Received ${signal}, shutting down gracefully...`);
-  httpServer.close(async () => {
-    try {
-      const redis = getRedis();
-      redis.disconnect();
-    } catch {}
-    console.log('[Server] Closed.');
-    process.exit(0);
-  });
+
   // Force exit after 10s regardless
-  setTimeout(() => {
+  const forceExit = setTimeout(() => {
     console.error('[Server] Forced shutdown after timeout');
     process.exit(1);
   }, 10000).unref();
+
+  // 1. Close Socket.IO first (disconnects all clients, freeing HTTP connections)
+  try {
+    const io = getIO();
+    io.close(() => {
+      console.log('[Server] Socket.IO closed.');
+      // 2. Then close HTTP server
+      httpServer.close(async () => {
+        try {
+          // 3. Disconnect MongoDB
+          await mongoose.disconnect();
+          console.log('[Server] MongoDB disconnected.');
+        } catch {}
+
+        try {
+          const redis = getRedis();
+          redis.disconnect();
+          console.log('[Server] Redis disconnected.');
+        } catch {}
+
+        clearTimeout(forceExit);
+        console.log('[Server] Closed.');
+        process.exit(0);
+      });
+    });
+  } catch {
+    // Socket.IO not initialized — close HTTP directly
+    httpServer.close(async () => {
+      try {
+        await mongoose.disconnect();
+      } catch {}
+      try {
+        getRedis().disconnect();
+      } catch {}
+      clearTimeout(forceExit);
+      process.exit(0);
+    });
+  }
 }
 
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
+
+// Global error handlers — prevent silent process death
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('[FATAL] Unhandled Rejection at:', promise, 'reason:', reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('[FATAL] Uncaught Exception:', err);
+  process.exit(1); // 未捕获异常后进程状态不可靠，必须退出
+});

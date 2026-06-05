@@ -66,6 +66,9 @@ export const useMonthlyCardStore = defineStore('monthlyCard', () => {
   const cardType = ref<string>('none')
   const isActive = ref(false)
   const expiresAt = ref<number | null>(null)
+  // Use server-computed remainingDays to avoid client-server clock skew
+  const serverRemainingDays = ref(0)
+  const lastSyncAt = ref(0)
 
   function load() {
     try {
@@ -75,6 +78,8 @@ export const useMonthlyCardStore = defineStore('monthlyCard', () => {
         cardType.value = data.cardType ?? 'none'
         isActive.value = data.isActive ?? false
         expiresAt.value = data.expiresAt ?? null
+        serverRemainingDays.value = data.serverRemainingDays ?? 0
+        lastSyncAt.value = data.lastSyncAt ?? 0
       }
     } catch { /* ignore */ }
   }
@@ -84,13 +89,15 @@ export const useMonthlyCardStore = defineStore('monthlyCard', () => {
       cardType: cardType.value,
       isActive: isActive.value,
       expiresAt: expiresAt.value,
+      serverRemainingDays: serverRemainingDays.value,
+      lastSyncAt: lastSyncAt.value,
     }))
   }
 
   const remainingDays = computed(() => {
-    if (!isActive.value || !expiresAt.value) return 0
-    const remaining = expiresAt.value - Date.now()
-    return Math.max(0, Math.ceil(remaining / 86400000))
+    if (!isActive.value || serverRemainingDays.value <= 0) return 0
+    const elapsedDays = Math.floor((Date.now() - lastSyncAt.value) / 86400000)
+    return Math.max(0, serverRemainingDays.value - elapsedDays)
   })
 
   const activeCardTier = computed(() => {
@@ -102,6 +109,8 @@ export const useMonthlyCardStore = defineStore('monthlyCard', () => {
     cardType.value = 'none'
     isActive.value = false
     expiresAt.value = null
+    serverRemainingDays.value = 0
+    lastSyncAt.value = 0
     save()
   }
 
@@ -115,11 +124,15 @@ export const useMonthlyCardStore = defineStore('monthlyCard', () => {
     cardType.value = data.cardType || 'none'
     isActive.value = data.isActive
     if (data.isActive) {
-      // Prefer server's exact expiresAt timestamp over reconstructing from ceil'd remainingDays
-      expiresAt.value = data.expiresAt ?? (Date.now() + data.remainingDays * 86400000)
+      serverRemainingDays.value = data.remainingDays
+      lastSyncAt.value = Date.now()
+      expiresAt.value = data.expiresAt ?? null
     } else {
-      expiresAt.value = null
       cardType.value = 'none'
+      isActive.value = false
+      expiresAt.value = null
+      serverRemainingDays.value = 0
+      lastSyncAt.value = 0
     }
     save()
   }

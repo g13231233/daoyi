@@ -13,6 +13,9 @@ const httpServer = createServer(app);
 // Capture server start timestamp as version identifier
 const SERVER_VERSION = Date.now();
 
+// Trust proxy (nginx reverse proxy)
+app.set('trust proxy', true);
+
 // Middleware
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors({ origin: config.corsOrigin, credentials: true }));

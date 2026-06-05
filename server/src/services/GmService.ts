@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import { User, Character, ItemPrice, GmOrder, Mail, Equipment, Skill, Alchemy, Farm } from '../models';
 import { AppError } from '../middleware';
-import { hashPassword } from '../utils';
+import { hashPassword, escapeRegex } from '../utils';
 import {
   PILL_CONFIG, ITEM_TYPES, ALL_SKILLS, FARM_HERBS,
   ENCHANT_MATERIAL_MAP, PILL_QUALITIES, EQUIPMENT_SLOTS,
@@ -74,7 +74,7 @@ export class GmService {
   // ════════════════════════════════════════
   async searchPlayer(query: string) {
     // 按角色名或用户名搜索
-    const charRegex = new RegExp(query, 'i');
+    const charRegex = new RegExp(escapeRegex(query), 'i');
     const characters = await Character.find({ name: charRegex })
       .select('name userId realm realmLevel spiritStones jade currentHp maxHp totalPower cardType')
       .limit(20)
@@ -108,7 +108,6 @@ export class GmService {
   // ════════════════════════════════════════
   async getPlayerDetail(characterId: string) {
     const character = await Character.findById(characterId)
-      .select('-adventureLog -adventureItems')
       .lean();
     if (!character) throw new AppError(2004, '角色不存在');
 
@@ -490,7 +489,7 @@ export class GmService {
   async listOrders(page = 1, pageSize = 50, filter?: { characterName?: string; dateFrom?: string; dateTo?: string }) {
     const query: any = {};
     if (filter?.characterName) {
-      query.characterName = new RegExp(filter.characterName, 'i');
+      query.characterName = new RegExp(escapeRegex(filter.characterName), 'i');
     }
     if (filter?.dateFrom || filter?.dateTo) {
       query.createdAt = {};

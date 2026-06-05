@@ -526,9 +526,9 @@ export class AttributeService {
 
     const result: Array<{ setName: string; count: number; bonuses: Record<string, { desc: string; unlocked: boolean }> }> = [];
 
-    for (const [setName, count] of Object.entries(setCounts)) {
-      const setConfig = EQUIPMENT_SETS[setName];
-      if (!setConfig) continue;
+    // 遍历所有套装配置，让背包弹窗也能查看未装备套装的属性
+    for (const [setName, setConfig] of Object.entries(EQUIPMENT_SETS)) {
+      const count = setCounts[setName] || 0;
 
       const bonuses: Record<string, { desc: string; unlocked: boolean }> = {};
       for (const tier of [2, 4, 6, 8] as const) {

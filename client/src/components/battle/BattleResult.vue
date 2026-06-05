@@ -7,6 +7,7 @@ const props = defineProps<{
   result: any
   mapId: number
   characterId?: string
+  restartDelay?: number
 }>()
 
 const emit = defineEmits<{
@@ -14,7 +15,9 @@ const emit = defineEmits<{
   restart: []
 }>()
 
-// 3秒自动再次挑战（与通天塔模式一致）
+const delay = computed(() => props.restartDelay ?? 3)
+
+// 自动再次挑战倒计时
 const countdown = ref(0)
 let timer: ReturnType<typeof setInterval> | null = null
 
@@ -25,9 +28,9 @@ function cancelTimer() {
 
 watch(() => props.result, (res) => {
   cancelTimer()
-  if (res?.victory) {
-    countdown.value = 3
-    const deadline = Date.now() + 3000
+  if (res?.victory && delay.value > 0) {
+    countdown.value = delay.value
+    const deadline = Date.now() + delay.value * 1000
     timer = setInterval(() => {
       const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
       countdown.value = remaining

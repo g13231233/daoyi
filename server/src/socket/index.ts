@@ -39,9 +39,10 @@ function registerUserSocket(userId: string, newSocket: Socket): void {
     const oldTokenVersion = (sock as any).user?.tokenVersion ?? 0;
     if (newTokenVersion > oldTokenVersion) {
       console.log(`[Socket] Force logout old socket ${sock.id} for user ${userId} (tokenVersion: ${oldTokenVersion} → ${newTokenVersion})`);
-      // Emit BEFORE disconnect so the event is flushed
+      // Emit force_logout and delay disconnect to ensure the event is flushed
+      // before closing the transport, so the client receives it immediately
       sock.emit('force_logout', { message: '您的账号已在其他设备登录' });
-      sock.disconnect(true);
+      setTimeout(() => sock.disconnect(true), 500);
       // Don't add to remaining
     } else {
       remaining.push(sock);
@@ -65,6 +66,27 @@ function unregisterUserSocket(userId: string, socketId: string): void {
   } else {
     userSocketMap.set(userId, remaining);
   }
+}
+
+/**
+ * Force-disconnect all sockets for a user whose tokenVersion is lower than the given one.
+ * Called at login time to immediately kick old devices without waiting for the new device to connect.
+ */
+export function kickStaleUserSessions(userId: string, newTokenVersion: number): void {
+  const existing = userSocketMap.get(userId);
+  if (!existing || existing.length === 0) return;
+  const remaining: Socket[] = [];
+  for (const sock of existing) {
+    const sockVersion = (sock as any).user?.tokenVersion ?? 0;
+    if (sockVersion < newTokenVersion) {
+      console.log(`[Socket] Kicking stale socket ${sock.id} for user ${userId} (tokenVersion ${sockVersion} < ${newTokenVersion})`);
+      sock.emit('force_logout', { message: '您的账号已在其他设备登录' });
+      setTimeout(() => sock.disconnect(true), 100);
+    } else if (sockVersion === newTokenVersion) {
+      remaining.push(sock);
+    }
+  }
+  userSocketMap.set(userId, remaining);
 }
 
 export function initSocket(httpServer: HTTPServer) {

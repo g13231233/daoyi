@@ -7,6 +7,7 @@ import type {
 } from './BattleShared';
 import { processTick, buildPlayerState } from './BattleShared';
 import { achievementService } from './AchievementService';
+import { getIO } from '../socket';
 
 // ── World Boss Name Pool ──
 const BOSS_NAMES = [
@@ -103,6 +104,7 @@ interface BattleSession {
 // In-memory state
 let currentBoss: HeavenBossState | null = null;
 let bossIdCounter = 0;
+let notifiedBossId = -1;
 const battleSessions = new Map<string, BattleSession>();
 
 // Per-player damage tracking for rankings
@@ -313,7 +315,7 @@ function pickRandom<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
-const BOSS_ACTIVE_SKILL_POOL = ['玄雷天诀', '焚焱天诀'];
+const BOSS_ACTIVE_SKILL_POOL = ['玄雷天诀', '焚焱天诀', '玄冰天诀', '厚土天诀', '金刚天诀', '青木天诀'];
 const PASSIVE_SKILL_NAMES = Object.keys(PASSIVE_SKILLS);
 const RARITIES = ['白色', '绿色', '蓝色', '紫色', '金色', '红色', '彩色'];
 
@@ -398,17 +400,11 @@ export function generateBoss(averageRealmIndex: number, playerCount: number): He
   }
   boss.passives = Array.from(chosenPassives).map(name => ({ name, rarity: randomRarity() }));
 
-  const activeCount = randInt(1, 2);
-  const chosenActives = new Set<string>();
-  while (chosenActives.size < activeCount) {
-    chosenActives.add(pickRandom(BOSS_ACTIVE_SKILL_POOL));
-  }
-  for (const skillName of chosenActives) {
-    const rarity = randomRarity();
-    const cfg = ACTIVE_SKILLS[skillName as keyof typeof ACTIVE_SKILLS];
-    const rd = cfg?.damageByRarity[rarity as keyof typeof cfg.damageByRarity] as any;
-    boss.activeSkills.push({ name: skillName, rarity, cooldown: rd?.cooldown || 7, remainingCooldown: 0 });
-  }
+  const activeName = pickRandom(BOSS_ACTIVE_SKILL_POOL);
+  const rarity = randomRarity();
+  const cfg = ACTIVE_SKILLS[activeName as keyof typeof ACTIVE_SKILLS];
+  const rd = cfg?.damageByRarity[rarity as keyof typeof cfg.damageByRarity] as any;
+  boss.activeSkills.push({ name: activeName, rarity, cooldown: rd?.cooldown || 7, remainingCooldown: 0 });
 
   return boss;
 }
@@ -498,16 +494,37 @@ export function getCurrentBoss(): HeavenBossState | null {
 const BOSS_RESPAWN_COOLDOWN = 3600000; // 1 hour
 
 export function getOrCreateBoss(averageRealmIndex: number, playerCount: number): HeavenBossState {
+  let isNewBoss = false;
   if (!currentBoss) {
     playerDamages.clear();
     currentBoss = generateBoss(averageRealmIndex, playerCount);
+    isNewBoss = true;
   } else if (currentBoss.defeated) {
     const elapsed = Date.now() - (currentBoss.defeatedAt || 0);
     if (elapsed >= BOSS_RESPAWN_COOLDOWN) {
       playerDamages.clear();
       currentBoss = generateBoss(averageRealmIndex, playerCount);
+      isNewBoss = true;
     }
   }
+
+  // 首领刷新时全服通知
+  if (isNewBoss && currentBoss.id !== notifiedBossId) {
+    notifiedBossId = currentBoss.id;
+    try {
+      const io = getIO();
+      io.emit('chat:message', {
+        channel: 'world',
+        from: '系统',
+        content: `仙界首领「${currentBoss.name}」已现世，各位道友速去讨伐！`,
+        time: new Date().toISOString(),
+        segments: [
+          { text: `仙界首领「${currentBoss.name}」已现世，各位道友速去讨伐！`, color: '#d4a574' },
+        ],
+      });
+    } catch { /* ignore */ }
+  }
+
   return currentBoss;
 }
 

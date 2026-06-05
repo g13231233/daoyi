@@ -5,6 +5,8 @@ import { getTitleConfig, TITLE_CONFIGS, TITLE_CONFIG_MAP, ITitleConfig, ITitleEf
 import { mailService } from './MailService';
 import { AppError } from '../middleware';
 import { notificationService } from './NotificationService';
+import { getRedis } from '../config/redis';
+import { getIO } from '../socket';
 
 export class TitleService {
   /**
@@ -28,11 +30,38 @@ export class TitleService {
         effects: cfg.effects,
         duration: cfg.duration,
         owned: !!owned && !isExpired,
+        isNew: !!owned && !isExpired && !owned.viewedAt,
         isActive: character?.activeTitle === cfg.id && !isExpired,
         expiresAt: owned?.expiresAt?.getTime() || null,
         obtainedAt: owned?.obtainedAt?.getTime() || null,
       };
     });
+  }
+
+  /**
+   * 获取未查看的称号数量
+   */
+  async getUnviewedCount(characterId: mongoose.Types.ObjectId): Promise<number> {
+    const now = new Date();
+    return CharacterTitle.countDocuments({
+      characterId,
+      viewedAt: null,
+      $or: [
+        { expiresAt: { $exists: false } },
+        { expiresAt: null },
+        { expiresAt: { $gt: now } },
+      ],
+    });
+  }
+
+  /**
+   * 将所有未查看称号标记为已查看
+   */
+  async markAllViewed(characterId: mongoose.Types.ObjectId) {
+    await CharacterTitle.updateMany(
+      { characterId, viewedAt: null },
+      { $set: { viewedAt: new Date() } },
+    );
   }
 
   /**
@@ -245,6 +274,17 @@ export class TitleService {
         message: `恭喜获得称号【${cfg.name}】`,
         data: { titleId, titleName: cfg.name },
       });
+      // 发送红点计数通知
+      const character = await Character.findById(characterId).select('userId');
+      if (character) {
+        const io = getIO();
+        const redis = getRedis();
+        const socketIds = await redis.smembers(`user:${character.userId.toString()}:sockets`);
+        const count = await this.getUnviewedCount(characterId);
+        for (const sid of socketIds) {
+          io.to(sid).emit('notification:update', { type: 'title', count });
+        }
+      }
     } catch {
       // 通知失败不影响主流程
     }

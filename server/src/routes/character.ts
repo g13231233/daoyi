@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authMiddleware } from '../middleware';
-import { characterController, adventureController } from '../controllers';
+import { characterController } from '../controllers';
 
 const router = Router();
 
@@ -17,10 +17,5 @@ router.post('/cultivate/sync', characterController.syncCultivation.bind(characte
 router.get('/online-exp', characterController.claimOfflineExp.bind(characterController));
 router.get('/set-bonuses', characterController.setBonuses.bind(characterController));
 router.post('/avatar', characterController.uploadAvatar.bind(characterController));
-
-// Adventure routes
-router.post('/adventure/start', adventureController.start.bind(adventureController));
-router.post('/adventure/end', adventureController.end.bind(adventureController));
-router.get('/adventure/status', adventureController.status.bind(adventureController));
 
 export default router;

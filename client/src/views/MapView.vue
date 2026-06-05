@@ -4,7 +4,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { useCharacterStore } from '../stores/character'
 import { useUiStore } from '../stores/ui'
 import { getMaps, getCurrentTeam, createTeam, leaveTeam, listTeams, joinTeam, getMapMonsters, getHeavenBossCurrent, getHeavenBossBattleRecord, getDaoYiStatus, daoYiOccupy, daoYiStartBattle, daoYiBattleTick, daoYiFinishBattle, daoYiExchange } from '../services/gameApi'
-import { getSocket } from '../services/socket'
+import { getSocket, connectSocket } from '../services/socket'
 import { QUALITY_HEX, qualityTextStyle, MAP_NAMES, getEquipImage, FARM_HERB_QUALITIES, ITEM_QUALITIES, ENCHANT_MATERIALS } from '../utils/constants'
 import PlayerInfoModal from '../components/PlayerInfoModal.vue'
 import MonsterUnit from '../components/battle/MonsterUnit.vue'
@@ -735,6 +735,7 @@ onMounted(async () => {
       if (e.code === 8010 || e.code === 8004 || e.code === 7002) {
         ui.showToast(e.message, 'error')
         showTeamPanel.value = true
+        battleStarting.value = false
         loadTeam()
       }
     }
@@ -840,6 +841,7 @@ async function handleTeamCreate(mapId: number) {
   }
 }
 
+const battleStarting = ref(false)
 async function loadTeam() {
   try { const r: any = await getCurrentTeam(); currentTeam.value = r.data } catch { currentTeam.value = null }
 }
@@ -872,18 +874,39 @@ async function handleLeaveTeam() {
 }
 
 async function handleStartBattle() {
-  if (!currentTeam.value) return
+  if (!currentTeam.value || battleStarting.value) return
+  battleStarting.value = true
   closeDetail()
   showTeamPanel.value = false
-  const sock = getSocket()
-  if (!sock) {
+  let sock = getSocket()
+  // Try reconnecting if socket is missing or disconnected
+  if (!sock || !sock.connected) {
+    const token = localStorage.getItem('token')
+    if (token) {
+      connectSocket(token)
+      await new Promise<void>((resolve) => {
+        const s = getSocket()
+        if (s?.connected) { resolve(); return }
+        const check = setInterval(() => {
+          const ss = getSocket()
+          if (ss?.connected) { clearInterval(check); resolve() }
+        }, 100)
+        setTimeout(() => { clearInterval(check); resolve() }, 5000)
+      })
+      sock = getSocket()
+    }
+  }
+  if (!sock || !sock.connected) {
     ui.showToast('连接异常，请刷新页面重试', 'error')
     showTeamPanel.value = true
+    battleStarting.value = false
     return
   }
   // Ensure socket is in team room before starting battle
   sock.emit('team:create', { teamId: currentTeam.value.teamId })
   sock.emit('team:startBattle', { teamId: currentTeam.value.teamId })
+  // Reset loading after timeout (battle start navigates away via socket event)
+  setTimeout(() => { battleStarting.value = false }, 5000)
 }
 
 async function showRecruitingTeams(mapId: number) {
@@ -979,8 +1002,9 @@ async function handleJoinTeam(teamId: string) {
                     style="background: rgba(212,165,116,0.1); border: 1px solid rgba(212,165,116,0.15); color: #d4a574;"
                     @click="handleRecruit">招募</button>
             <button v-if="isTeamLeader" class="flex-1 py-2 text-xs rounded transition-colors"
-                    style="background: rgba(110,231,183,0.1); border: 1px solid rgba(110,231,183,0.15); color: #6ee7b7;"
-                    @click="handleStartBattle">开始</button>
+                    :style="{ opacity: battleStarting ? 0.5 : 1, background: 'rgba(110,231,183,0.1)', border: '1px solid rgba(110,231,183,0.15)', color: '#6ee7b7' }"
+                    :disabled="battleStarting"
+                    @click="handleStartBattle">{{ battleStarting ? '开始中...' : '开始' }}</button>
             <button class="flex-1 py-2 text-xs rounded transition-colors"
                     :style="{
                       background: isTeamLeader ? 'rgba(248,113,113,0.1)' : 'rgba(var(--color-overlay-rgb), 0.04)',

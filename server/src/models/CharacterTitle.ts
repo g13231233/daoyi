@@ -6,6 +6,7 @@ export interface ICharacterTitle extends Document {
   obtainedAt: Date;
   expiresAt?: Date;
   isActive: boolean;
+  viewedAt?: Date;
 }
 
 const CharacterTitleSchema = new Schema<ICharacterTitle>(
@@ -31,6 +32,10 @@ const CharacterTitleSchema = new Schema<ICharacterTitle>(
     isActive: {
       type: Boolean,
       default: false,
+    },
+    viewedAt: {
+      type: Date,
+      default: null,
     },
   },
   {

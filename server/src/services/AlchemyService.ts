@@ -4,6 +4,7 @@ import { Character } from '../models/Character';
 import { AppError } from '../middleware/errorHandler';
 import { bagService } from './BagService';
 import { achievementService } from './AchievementService';
+import { questService } from './QuestService';
 import { skillTreeService } from './SkillTreeService';
 import {
   PILL_RECIPES,
@@ -273,6 +274,7 @@ export class AlchemyService {
       // 炼丹经验
       const expReward = ALCHEMY_EXP_REWARDS[herb.rarity] || 15;
       alchemy.exp += expReward;
+      alchemy.totalRefined = (alchemy.totalRefined || 0) + qty;
     }
 
     character.markModified('pillInventory');
@@ -312,6 +314,12 @@ export class AlchemyService {
       }
     } catch (e) {
       console.error('[Achievement] Failed to update alchemy progress:', e);
+    }
+
+    // 每日/每周任务：炼制丹药
+    if (collected.length > 0) {
+      questService.reportProgress(characterId.toString(), 'daily_refine', collected.length).catch(() => {});
+      questService.reportProgress(characterId.toString(), 'weekly_refine', collected.length).catch(() => {});
     }
 
     return {

@@ -1,9 +1,10 @@
 import mongoose from 'mongoose';
-import { Character, Equipment, Mail, Attribute, Skill } from '../models';
+import { Character, Equipment, Mail, Attribute, Skill, MapProgress } from '../models';
 import { attributeService } from './AttributeService';
 import { dropService } from './DropService';
 import { sectService } from './SectService';
 import { achievementService } from './AchievementService';
+import { questService } from './QuestService';
 import { buildPlayerState, buildMonsterStates, processTick, useSkill, MonsterState, PlayerBattleState, SkillState } from './BattleShared';
 import { MONSTER_CONFIG, MAP_CONFIG, ALL_SKILLS, ACTIVE_SKILLS, PASSIVE_SKILLS, FARM_HERBS, REALM_CONFIG, ENCHANT_MATERIAL_MAP } from '../types/game';
 import { getRedis } from '../config/redis';
@@ -303,6 +304,20 @@ export class BattleService {
       console.error('[Achievement] Failed to update battle progress:', e);
     }
 
+    // 标记地图为已通关
+    if (mapConfig) {
+      try {
+        const mapProg = await MapProgress.findOne({ characterId: character._id, mapId: mapId });
+        if (mapProg && !mapProg.isCleared) {
+          mapProg.isCleared = true;
+          mapProg.clearedAt = new Date();
+          await mapProg.save();
+        }
+      } catch (e) {
+        console.error('[Battle] Failed to mark map cleared:', e);
+      }
+    }
+
     // 宗门任务#1：斩妖除魔（按地图怪物数追踪击杀）
     if (character.sectId && mapConfig) {
       try {
@@ -311,6 +326,11 @@ export class BattleService {
         console.error('[Battle] Failed to update sect mission:', e);
       }
     }
+
+    // 每日任务：完成战斗
+    questService.reportProgress(character._id.toString(), 'daily_battle', 1).catch(() => {});
+    // 每周任务：击败地图首领
+    questService.reportProgress(character._id.toString(), 'weekly_boss_kill', 1).catch(() => {});
 
     return {
       victory: true,

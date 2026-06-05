@@ -4,6 +4,7 @@ import { useCharacterStore } from '../stores/character'
 import { useUiStore } from '../stores/ui'
 import { getAlchemyInfo, startRefining, startSingleRefining, collectPills, buyAlchemyFurnace, releaseStrangeFire } from '../services/gameApi'
 import { formatNumber } from '../utils/format'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import {
   PILL_RECIPES,
   ALCHEMY_QUALITY_NAMES,
@@ -28,6 +29,8 @@ const furnaces = ref<{ index: number; pillName: string | null; herbName: string 
 const canExpand = ref(false)
 const expandCost = ref(500)
 const expandCarbonCost = ref(15)
+const showFurnaceConfirm = ref(false)
+const furnaceConfirmLoading = ref(false)
 const spiritStones = ref(0)
 const carbon = ref(0)
 
@@ -345,10 +348,15 @@ async function handleReleaseFire() {
 }
 
 // 购买炼丹炉
-async function handleBuyFurnace() {
+function handleBuyFurnace() {
+  showFurnaceConfirm.value = true
+}
+async function confirmBuyFurnace() {
+  furnaceConfirmLoading.value = true
   try {
     const res = await buyAlchemyFurnace()
     const data = res.data
+    showFurnaceConfirm.value = false
     furnaceCount.value = data.furnaceCount
     spiritStones.value = data.spiritStones
     carbon.value = data.carbon ?? 0
@@ -356,6 +364,8 @@ async function handleBuyFurnace() {
     ui.showToast(`购买成功！当前 ${data.furnaceCount} 个炼丹炉`)
   } catch (e: any) {
     ui.showToast(e.message || '购买失败')
+  } finally {
+    furnaceConfirmLoading.value = false
   }
 }
 
@@ -689,5 +699,17 @@ onUnmounted(() => {
         </div>
       </div>
     </Teleport>
+
+    <!-- 购买丹炉确认弹窗 -->
+    <ConfirmDialog
+      :show="showFurnaceConfirm"
+      title="确认购买丹炉"
+      confirm-text="确认购买"
+      :loading="furnaceConfirmLoading"
+      @confirm="confirmBuyFurnace"
+      @cancel="showFurnaceConfirm = false"
+    >
+      <p>确认消耗 <span style="color: #d4a574">{{ formatNumber(expandCost) }}灵石</span> + <span style="color: #d4a574">{{ expandCarbonCost }}灵铁</span> 购买第 <span style="color: #6ee7b7">{{ furnaceCount + 1 }}</span> 个炼丹炉？</p>
+    </ConfirmDialog>
   </div>
 </template>

@@ -9,6 +9,7 @@ import {
 } from '../types/game';
 import { getRedis } from '../config/redis';
 import { achievementService } from './AchievementService';
+import { questService } from './QuestService';
 
 interface TowerMonsterConfig {
   name: string;
@@ -497,6 +498,9 @@ export class TowerService {
       if (character.sectId) {
         sectService.updateMissionProgress(character._id, 'daily', 4, 1).catch(() => {});
       }
+
+      // 每周任务：通天塔累计层数
+      questService.reportProgress(character._id.toString(), 'weekly_tower', 1).catch(() => {});
 
       return {
         victory,

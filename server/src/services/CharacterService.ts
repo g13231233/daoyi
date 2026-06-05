@@ -8,8 +8,9 @@ import { sectService } from './SectService';
 import { bagService } from './BagService';
 import { AppError } from '../middleware';
 import { getRedis } from '../config/redis';
-import { PASSIVE_SKILLS } from '../types/game';
+import { PASSIVE_SKILLS, EQUIPMENT_QUALITIES } from '../types/game';
 import { achievementService } from './AchievementService';
+import { questService } from './QuestService';
 import { MAP_CONFIG, REALM_CONFIG, REALMS, getExpRequired } from '../types/game';
 import { TITLE_CONFIG_MAP } from '../data/titles';
 import { skillTreeService } from './SkillTreeService';
@@ -122,8 +123,9 @@ export class CharacterService {
     }
 
     // Update online status (cooldown 2min to avoid excessive writes)
+    // 修炼中的角色不更新 lastOnlineAt —— 保留给 claimOfflineExp 计算离线时长用
     const now = Date.now();
-    if (now - new Date(character.lastOnlineAt).getTime() > 120000) {
+    if (!character.isCultivating && now - new Date(character.lastOnlineAt).getTime() > 120000) {
       Character.updateOne({ _id: character._id }, { $set: { lastOnlineAt: new Date(now) } }).catch(() => {});
     }
 
@@ -160,7 +162,7 @@ export class CharacterService {
         ? await Skill.find({ _id: { $in: character.equippedSkills }, skillName: '普渡众仙' })
         : [];
       if (pSkills.length > 0) {
-        const best = pSkills.sort((a: any, b: any) => (b.rarity || '').localeCompare(a.rarity || ''))[0];
+        const best = pSkills.sort((a: any, b: any) => (EQUIPMENT_QUALITIES.indexOf(b.rarity || '') - EQUIPMENT_QUALITIES.indexOf(a.rarity || '')))[0];
         const cfg = PASSIVE_SKILLS['普渡众仙']?.effectByRarity[best.rarity as keyof typeof PASSIVE_SKILLS['普渡众仙']['effectByRarity']] as any;
         if (cfg?.perPlayerPct && cfg?.maxPct) {
           const redis = getRedis();
@@ -213,7 +215,6 @@ export class CharacterService {
       bagCapacity: character.bagCapacity,
       unlockedMaps,
       isCultivating: character.isCultivating,
-      isAdventuring: character.isAdventuring || false,
       cultivationStartedAt: character.cultivationStartedAt?.getTime() || null,
       heavenTokens: character.heavenTokens || 0,
       consecutiveFailures: character.consecutiveFailures || 0,
@@ -221,11 +222,15 @@ export class CharacterService {
       breakthroughCooldownUntil: character.breakthroughCooldownUntil?.getTime() || null,
       pillInventory: Object.fromEntries(character.pillInventory || new Map()),
       materialInventory: Object.fromEntries(character.materialInventory || new Map()),
+      skillPoints: character.skillPoints || 0,
       avatar: character.avatar || null,
       nameEffect: character.nameEffect || '',
       jade: character.jade || 0,
       cardType: character.cardType || 'none',
       cardExpiresAt: character.monthlyCardExpiresAt?.getTime() || null,
+      cardRemainingDays: character.monthlyCardExpiresAt
+        ? Math.max(0, Math.ceil((character.monthlyCardExpiresAt.getTime() - Date.now()) / 86400000))
+        : 0,
       monthlyCardExpiresAt: character.monthlyCardExpiresAt?.getTime() || null,
       activeTitle: character.activeTitle || null,
       activeTitleName: character.activeTitle ? (TITLE_CONFIG_MAP[character.activeTitle]?.name || character.activeTitle) : null,
@@ -290,7 +295,7 @@ export class CharacterService {
               ? await Skill.find({ _id: { $in: character.equippedSkills }, skillName: '普渡众仙' })
               : [];
             if (pSkills.length > 0) {
-              const best = pSkills.sort((a: any, b: any) => (b.rarity || '').localeCompare(a.rarity || ''))[0];
+              const best = pSkills.sort((a: any, b: any) => (EQUIPMENT_QUALITIES.indexOf(b.rarity || '') - EQUIPMENT_QUALITIES.indexOf(a.rarity || '')))[0];
               const cfg = PASSIVE_SKILLS['普渡众仙']?.effectByRarity[best.rarity as keyof typeof PASSIVE_SKILLS['普渡众仙']['effectByRarity']] as any;
               if (cfg?.perPlayerPct && cfg?.maxPct) {
                 const redis = getRedis();
@@ -444,6 +449,9 @@ export class CharacterService {
     if (character.sectId) {
       sectService.updateMissionProgress(character._id, 'weekly', 4, 1).catch(() => {});
     }
+
+    // 每周任务：境界突破
+    questService.reportProgress(character._id.toString(), 'weekly_breakthrough', 1).catch(() => {});
 
     // Auto-unlock maps based on new realm
     await this.unlockMapsForRealm(character._id, character.realm);
@@ -667,7 +675,7 @@ export class CharacterService {
         ? await Skill.find({ _id: { $in: character.equippedSkills }, skillName: '普渡众仙' })
         : [];
       if (pSkills.length > 0) {
-        const best = pSkills.sort((a: any, b: any) => (b.rarity || '').localeCompare(a.rarity || ''))[0];
+        const best = pSkills.sort((a: any, b: any) => (EQUIPMENT_QUALITIES.indexOf(b.rarity || '') - EQUIPMENT_QUALITIES.indexOf(a.rarity || '')))[0];
         const cfg = PASSIVE_SKILLS['普渡众仙']?.effectByRarity[best.rarity as keyof typeof PASSIVE_SKILLS['普渡众仙']['effectByRarity']] as any;
         if (cfg?.perPlayerPct && cfg?.maxPct) {
           const redis = getRedis();
@@ -682,6 +690,10 @@ export class CharacterService {
     const expGained = Math.floor(secondsElapsed * rate * (1 + expBoostPct + puDuPct) * skillCultMult);
     character.exp += expGained;
     character.lastOnlineAt = now;
+
+    // 累计修炼时间
+    character.totalCultivationMinutes = (character.totalCultivationMinutes || 0) + Math.floor(secondsElapsed / 60);
+
     await character.save();
 
     // 成就追踪：修炼经验
@@ -692,6 +704,9 @@ export class CharacterService {
     } catch (e) {
       console.error('[Achievement] Failed to update cultivation exp:', e);
     }
+
+    // 每日任务：修炼累积
+    questService.reportProgress(character._id.toString(), 'daily_cultivate', Math.floor(secondsElapsed / 60)).catch(() => {});
 
     // 月卡/季卡/年卡自动突破
     if (cardBenefits?.autoBreakthrough) {
@@ -799,7 +814,7 @@ export class CharacterService {
         ? await Skill.find({ _id: { $in: character.equippedSkills }, skillName: '普渡众仙' })
         : [];
       if (pSkills.length > 0) {
-        const best = pSkills.sort((a: any, b: any) => (b.rarity || '').localeCompare(a.rarity || ''))[0];
+        const best = pSkills.sort((a: any, b: any) => (EQUIPMENT_QUALITIES.indexOf(b.rarity || '') - EQUIPMENT_QUALITIES.indexOf(a.rarity || '')))[0];
         const cfg = PASSIVE_SKILLS['普渡众仙']?.effectByRarity[best.rarity as keyof typeof PASSIVE_SKILLS['普渡众仙']['effectByRarity']] as any;
         if (cfg?.perPlayerPct && cfg?.maxPct) {
           const redis = getRedis();
@@ -822,7 +837,12 @@ export class CharacterService {
     character.exp += expGain;
     character.offlineExp = expGain;
     character.lastOnlineAt = now;
+    // 累计离线修炼时间
+    character.totalCultivationMinutes = (character.totalCultivationMinutes || 0) + Math.floor(cappedSeconds / 60);
     await character.save();
+
+    // 每日任务：修炼累积
+    questService.reportProgress(character._id.toString(), 'daily_cultivate', Math.floor(cappedSeconds / 60)).catch(() => {});
 
     // 成就追踪：离线经验
     try {
