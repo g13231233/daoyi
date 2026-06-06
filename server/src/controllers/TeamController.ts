@@ -18,6 +18,9 @@ export class TeamController {
   async info(req: Request, res: Response, next: NextFunction) {
     try {
       const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        return res.status(404).json({ code: 8003, message: '队伍不存在', data: null });
+      }
       const result = await teamService.getTeamInfo(id);
       res.json({ code: 0, message: '成功', data: result });
     } catch (error) {

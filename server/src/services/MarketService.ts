@@ -40,6 +40,10 @@ export class MarketService {
     if (!character) throw new AppError(2004, '角色不存在');
 
     if (price < 1) throw new AppError(9001, '价格必须大于0');
+    if (price > 999999) throw new AppError(1005, '价格不能超过 999,999 灵石');
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 999999) {
+      throw new AppError(1005, '数量必须为正整数(1-999999)');
+    }
 
     // Check listing limit (dynamic slot count)
     const activeCount = await MarketListing.countDocuments({ sellerId: characterId, status: 'active' });
@@ -77,37 +81,25 @@ export class MarketService {
           affixes: equip.affixes,
           enhanceLevel: equip.enhanceLevel,
         };
-
-        await Equipment.deleteOne({ _id: itemId });
         break;
       }
 
       case 'skill': {
-        // 原子扣减技能数量，防止并发超卖
         if (character.equippedSkills?.some(id => id.equals(new mongoose.Types.ObjectId(itemId)))) {
           throw new AppError(9004, '已装备的功法不能上架');
         }
 
-        const updatedSkill = await Skill.findOneAndUpdate(
-          { _id: itemId, characterId, quantity: { $gte: quantity } },
-          { $inc: { quantity: -quantity } },
-          { new: true }
-        );
-        if (!updatedSkill) throw new AppError(9005, '功法不存在或数量不足');
+        const skillDoc = await Skill.findOne({ _id: itemId, characterId, quantity: { $gte: quantity } });
+        if (!skillDoc) throw new AppError(9005, '功法不存在或数量不足');
 
-        const skillConfig = (ALL_SKILLS as any)[updatedSkill.skillName];
+        const skillConfig = (ALL_SKILLS as any)[skillDoc.skillName];
 
         itemData = {
-          skillId: updatedSkill.skillId,
-          skillName: updatedSkill.skillName,
-          rarity: updatedSkill.rarity,
+          skillId: skillDoc.skillId,
+          skillName: skillDoc.skillName,
+          rarity: skillDoc.rarity,
           description: skillConfig?.description || '',
         };
-
-        // 归零清理
-        if (updatedSkill.quantity <= 0) {
-          await Skill.deleteOne({ _id: new mongoose.Types.ObjectId(itemId) });
-        }
         break;
       }
 
@@ -129,7 +121,6 @@ export class MarketService {
         } else {
           character.pillInventory!.set(pillName, currentQty - quantity);
         }
-        await character.save();
         break;
       }
 
@@ -160,9 +151,6 @@ export class MarketService {
             character.pillInventory!.set(itemName, pillQty - remaining);
           }
         }
-        character.markModified('pillInventory');
-        character.markModified('materialInventory');
-        await character.save();
         break;
       }
 
@@ -211,7 +199,6 @@ export class MarketService {
           character.markModified('pillInventory');
           character.markModified('materialInventory');
         }
-        await character.save();
         break;
       }
 
@@ -231,6 +218,52 @@ export class MarketService {
     });
 
     await listing.save();
+
+    // 上架成功后扣除物品（防止先扣后存失败导致物品丢失）
+    if (itemType === 'equipment') {
+      // equipment: delete after listing save, with rollback on failure
+      const deleted = await Equipment.deleteOne({ _id: itemId });
+      if (deleted.deletedCount === 0) {
+        await MarketListing.findByIdAndUpdate(listing._id, { status: 'cancelled' });
+        throw new AppError(9003, '装备不存在');
+      }
+    } else if (itemType === 'pill') {
+      await character.save();
+    } else if (itemType === 'item') {
+      character.markModified('pillInventory');
+      character.markModified('materialInventory');
+      await character.save();
+    } else if (itemType === 'material') {
+      // material: use atomic $inc for carbon, in-memory for Map items
+      if (itemData.materialName === '灵铁') {
+        const updated = await Character.findOneAndUpdate(
+          { _id: characterId, carbon: { $gte: quantity } },
+          { $inc: { carbon: -quantity } },
+          { new: true }
+        );
+        if (!updated) {
+          await MarketListing.findByIdAndUpdate(listing._id, { status: 'cancelled' });
+          throw new AppError(9009, '材料数量不足');
+        }
+      } else {
+        character.markModified('pillInventory');
+        character.markModified('materialInventory');
+        await character.save();
+      }
+    } else if (itemType === 'skill') {
+      const updatedSkill = await Skill.findOneAndUpdate(
+        { _id: itemId, characterId, quantity: { $gte: quantity } },
+        { $inc: { quantity: -quantity } },
+        { new: true }
+      );
+      if (!updatedSkill) {
+        await MarketListing.findByIdAndUpdate(listing._id, { status: 'cancelled' });
+        throw new AppError(9005, '功法不存在或数量不足');
+      }
+      if (updatedSkill.quantity <= 0) {
+        await Skill.deleteOne({ _id: new mongoose.Types.ObjectId(itemId) });
+      }
+    }
 
     // 每日任务：坊市交易（上架）
     questService.reportProgress(characterId.toString(), 'daily_market', 1).catch(() => {});
@@ -298,7 +331,7 @@ export class MarketService {
     }
 
     if (buyQuantity !== undefined) {
-      if (buyQuantity < 1) throw new AppError(9015, '购买数量无效');
+      if (!Number.isInteger(buyQuantity) || buyQuantity < 1) throw new AppError(9015, '购买数量无效');
       if (buyQuantity > listing.quantity) throw new AppError(9016, '购买数量超过上架数量');
     } else {
       buyQuantity = listing.quantity;
@@ -521,80 +554,6 @@ export class MarketService {
     return listings;
   }
 
-  private async returnItemToSeller(characterId: mongoose.Types.ObjectId, listing: any) {
-    const character = await Character.findById(characterId);
-    if (!character) throw new AppError(2004, '角色不存在');
-
-    switch (listing.itemType) {
-      case 'equipment': {
-        const equip = new Equipment({
-          characterId,
-          equipSlot: listing.itemData.equipSlot,
-          slotName: listing.itemData.slotName,
-          quality: listing.itemData.quality,
-          setName: listing.itemData.setName,
-          baseAttr: listing.itemData.baseAttr,
-          affixes: listing.itemData.affixes,
-          enhanceLevel: listing.itemData.enhanceLevel,
-          isEquipped: false,
-        });
-        await equip.save();
-        break;
-      }
-
-      case 'skill': {
-        const existingSkill = await Skill.findOne({
-          characterId,
-          skillId: listing.itemData.skillId,
-          rarity: listing.itemData.rarity,
-        });
-        if (existingSkill) {
-          existingSkill.quantity += listing.quantity;
-          await existingSkill.save();
-        } else {
-          const skill = new Skill({
-            characterId,
-            skillId: listing.itemData.skillId,
-            skillName: listing.itemData.skillName,
-            rarity: listing.itemData.rarity,
-            quantity: listing.quantity,
-          });
-          await skill.save();
-        }
-        break;
-      }
-
-      case 'pill': {
-        const pillName = listing.itemData.pillName;
-        const currentQty = character.pillInventory?.get(pillName) || 0;
-        character.pillInventory!.set(pillName, currentQty + listing.quantity);
-        await character.save();
-        break;
-      }
-
-      case 'item': {
-        const itemName = listing.itemData.itemName;
-        const currentItemQty = character.pillInventory?.get(itemName) || 0;
-        character.pillInventory!.set(itemName, currentItemQty + listing.quantity);
-        await character.save();
-        break;
-      }
-
-      case 'material': {
-        const materialName = listing.itemData.materialName;
-        if (materialName === '灵铁') {
-          character.carbon = (character.carbon || 0) + listing.quantity;
-        } else {
-          const currentQty = character.materialInventory?.get(materialName) || 0;
-          character.materialInventory!.set(materialName, currentQty + listing.quantity);
-          character.markModified('materialInventory');
-        }
-        await character.save();
-        break;
-      }
-    }
-  }
-
   /**
    * Get market info (slot count, daily spent, etc.)
    */
@@ -674,7 +633,6 @@ export class MarketService {
       jadeCost,
     };
   }
-
-  }
+}
 
 export const marketService = new MarketService();

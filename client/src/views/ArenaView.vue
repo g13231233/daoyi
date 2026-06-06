@@ -187,8 +187,8 @@ async function handleChallenge(targetRankNum: number) {
 
 async function battleTickLoop() {
   if (!battleActive.value || !player.value || !defender.value) return
-  if (player.value.hp <= 0) return endBattle(false)
-  if (defender.value.hp <= 0) return endBattle(true)
+  if (player.value.hp <= 0) return endBattle()
+  if (defender.value.hp <= 0) return endBattle()
 
   try {
     let skillIdx = pendingSkillIndex.value
@@ -200,7 +200,7 @@ async function battleTickLoop() {
       if (ready >= 0) skillIdx = ready
     }
 
-    const r: any = await arenaBattleTick(player.value, [defender.value], skills.value, skillIdx)
+    const r: any = await arenaBattleTick(skillIdx)
     if (r.code !== 0) return
     const tick = r.data
     player.value = tick.player
@@ -218,7 +218,7 @@ async function battleTickLoop() {
     }
 
     if (tick.finished) {
-      return endBattle(tick.victory)
+      return endBattle()
     }
 
     // Ensure minimum battle duration so the player can see the process
@@ -231,7 +231,7 @@ async function battleTickLoop() {
   }
 }
 
-async function endBattle(victory: boolean) {
+async function endBattle() {
   // Keep overlay visible while finishing — don't hide during API call
   finishingBattle.value = true
   if (_battleTimer) { clearTimeout(_battleTimer); _battleTimer = null }
@@ -244,18 +244,18 @@ async function endBattle(victory: boolean) {
   }
 
   try {
-    const r: any = await arenaFinishBattle(targetRank.value, victory)
+    const r: any = await arenaFinishBattle(targetRank.value)
     if (r.code === 0) {
-      battleResult.value = { victory, ...r.data }
+      battleResult.value = r.data
       await characterStore.fetchCharacter()
     } else {
       ui.showToast(r.message || '结算失败', 'error')
-      battleResult.value = { victory, error: true }
+      battleResult.value = { victory: false, error: true }
     }
     loadRanking()
   } catch (e: any) {
     ui.showToast(e?.message || '结算失败', 'error')
-    battleResult.value = { victory, error: true }
+    battleResult.value = { victory: false, error: true }
   } finally {
     battleActive.value = false
     finishingBattle.value = false

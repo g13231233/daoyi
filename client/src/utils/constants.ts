@@ -428,7 +428,6 @@ export const NAV_ITEMS = [
   { id: 'title', label: '称号', icon: '🏅', path: '/titles' },
   { id: 'achievement', label: '成就', icon: '🎯', path: '/achievements' },
   { id: 'mail', label: '邮箱', icon: '✉️', path: '/mail' },
-  { id: 'monthly-card', label: '月卡', icon: '💫', path: '/monthly-card' },
 ]
 
 // Maps notification types to nav item IDs for red dot display
@@ -437,6 +436,7 @@ export const NAV_NOTIFICATION_MAP: Record<string, string> = {
   quest: 'quest',
   map: 'map',
   'skill-tree': 'skill-tree',
+  sect: 'sect',
   treasure: 'treasure',
   farm: 'farm',
   alchemy: 'alchemy',

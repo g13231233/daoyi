@@ -145,6 +145,10 @@ export class BagService {
     const character = await Character.findById(characterId);
     if (!character) throw new AppError(2004, '角色不存在');
 
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      throw new AppError(1005, '数量必须为正整数');
+    }
+
     if (itemType === 'pill') {
       const pillConfig = PILL_CONFIG[itemId];
       if (!pillConfig) throw new AppError(1005, '物品不存在');

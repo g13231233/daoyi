@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { daoYiService } from '../services';
 import { requireCharacter } from '../utils';
 import { AppError } from '../middleware';
-import { processTick } from '../services/BattleShared';
+import { battleSessionManager } from '../services/BattleSessionManager';
 import { getIO } from '../socket';
 
 export class DaoYiController {
@@ -31,6 +31,13 @@ export class DaoYiController {
     try {
       const characterId = (await requireCharacter(req.user!.userId))._id;
       const result = await daoYiService.startBattle(characterId);
+      // 存储服务端战斗会话
+      battleSessionManager.set(characterId.toString(), {
+        player: result.player,
+        monsters: result.monsters,
+        skills: result.skills,
+        startedAt: Date.now(),
+      });
       res.json({ code: 0, message: '挑战开始', data: result });
     } catch (error) {
       next(error);
@@ -39,11 +46,12 @@ export class DaoYiController {
 
   async tick(req: Request, res: Response, next: NextFunction) {
     try {
-      const { player, monsters, skills, skillIndex } = req.body;
-      if (!player || !monsters) {
-        return res.status(400).json({ code: 1005, message: '缺少战斗状态', data: null });
+      const characterId = (await requireCharacter(req.user!.userId))._id.toString();
+      const { skillIndex } = req.body;
+      const result = battleSessionManager.processTick(characterId, skillIndex);
+      if (!result) {
+        return res.status(400).json({ code: 1005, message: '战斗状态已过期，请重新挑战', data: null });
       }
-      const result = processTick(player, monsters, skills || [], skillIndex);
       res.json({ code: 0, message: '成功', data: result });
     } catch (error) {
       next(error);
@@ -53,7 +61,15 @@ export class DaoYiController {
   async finishBattle(req: Request, res: Response, next: NextFunction) {
     try {
       const characterId = (await requireCharacter(req.user!.userId))._id;
-      const { victory } = req.body;
+      const cid = characterId.toString();
+      const session = battleSessionManager.get(cid);
+      if (!session) {
+        throw new AppError(1005, '战斗状态已过期，请重新挑战');
+      }
+      const allMonstersDead = session.monsters.every(m => m.hp <= 0);
+      const victory = allMonstersDead;
+      battleSessionManager.delete(cid);
+
       const result = await daoYiService.finishBattle(characterId, victory);
       getIO().emit('daoyi:update', {});
       res.json({ code: 0, message: victory ? '挑战成功' : '挑战失败', data: result });

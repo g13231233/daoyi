@@ -1131,11 +1131,11 @@ export function processTick(
           damageNumbers.push({ type: 'shield', target: t.id, value: blocked, isCrit: false, isDodge: false, label: '格挡' });
         }
 
-        if (t.shield > 0 && t.penetratePct <= 0) {
+        if (t.shield > 0 && player.penetratePct <= 0) {
           const sa = Math.min(t.shield, rem); t.shield -= sa; rem -= sa;
           if (sa > 0) damageNumbers.push({ type: 'shield', target: t.id, value: sa, isCrit: false, isDodge: false, label: '护盾' });
-        } else if (t.shield > 0 && t.penetratePct > 0) {
-          const pen = Math.floor(rem * t.penetratePct);
+        } else if (t.shield > 0 && player.penetratePct > 0) {
+          const pen = Math.floor(rem * player.penetratePct);
           const ab = Math.min(t.shield, rem - pen); t.shield -= ab; rem -= ab;
         }
 

@@ -5,7 +5,7 @@ import { useAuthStore } from './stores/auth'
 import { useCharacterStore } from './stores/character'
 import { useUiStore } from './stores/ui'
 import { connectSocket, getSocket } from './services/socket'
-import { getCharacterInfo, getQuests, getHeavenBossCurrent, getDaoYiStatus, getTreasureCurrent, getFarmInfo, getAlchemyInfo, getShopStatus, getUnviewedTitleCount, getAchievements, getDailyCheckinStatus } from './services/gameApi'
+import { getCharacterInfo, getQuests, getHeavenBossCurrent, getDaoYiStatus, getTreasureCurrent, getFarmInfo, getAlchemyInfo, getShopStatus, getUnviewedTitleCount, getAchievements, getDailyCheckinStatus, getMySect } from './services/gameApi'
 import { FARM_HERBS, ALCHEMY_REFINE_TIMES } from './utils/constants'
 import { useNotificationStore } from './stores/notification'
 import { isNavLocked, lockNav, unlockNav } from './router'
@@ -195,6 +195,23 @@ async function checkShopNotifications() {
   } catch { /* silent */ }
 }
 
+// Periodic sect red-dot check (pending applications for leader/elder)
+let sectCheckTimer: ReturnType<typeof setInterval> | null = null
+
+async function checkSectNotifications() {
+  if (router.currentRoute.value.path.startsWith('/sect')) {
+    useNotificationStore().setCount('sect', 0)
+    return
+  }
+  try {
+    const res = await getMySect()
+    if (res.data?.inSect) {
+      const count = res.data.pendingCount || 0
+      useNotificationStore().setCount('sect', count)
+    }
+  } catch { /* silent */ }
+}
+
 // Track page transitions to prevent rapid-click blank screens on mobile
 const pageTransitioning = ref(false)
 provide('pageTransitioning', pageTransitioning)
@@ -283,11 +300,16 @@ async function initSession() {
       // Initial checkin red-dot check
       checkCheckinNotifications()
       checkinCheckTimer = setInterval(checkCheckinNotifications, 30000)
+      // Initial sect red-dot check
+      checkSectNotifications()
+      sectCheckTimer = setInterval(checkSectNotifications, 30000)
     }
   } catch (error: any) {
-    // Only clear hasCharacter on explicit 404 (no character); network errors preserve state
-    if (error?.response?.status === 404) {
-      auth.setHasCharacter(false)
+    // 角色不存在时静默处理（服务端返回 400），不清除已有状态
+    if (error?.response?.status === 400 || error?.response?.status === 404) {
+      if (!auth.hasCharacter) {
+        auth.setHasCharacter(false)
+      }
     }
   }
 
@@ -349,6 +371,7 @@ onUnmounted(() => {
   if (titleCheckTimer) clearInterval(titleCheckTimer)
   if (achievementCheckTimer) clearInterval(achievementCheckTimer)
   if (checkinCheckTimer) clearInterval(checkinCheckTimer)
+  if (sectCheckTimer) clearInterval(sectCheckTimer)
 })
 </script>
 

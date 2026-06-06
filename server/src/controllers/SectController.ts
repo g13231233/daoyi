@@ -164,7 +164,7 @@ class SectController {
     try {
       const char = await this.getChar(req.user!.userId);
       const { sectId, amount } = req.body;
-      if (!sectId || !amount) throw new AppError(1005, '缺少参数');
+      if (!sectId || typeof amount !== 'number' || amount < 1 || !Number.isInteger(amount)) throw new AppError(1005, '缺少参数或贡献值无效');
       const result = await sectService.donate(char._id, sectId, amount, char.name, char.spiritStones);
       res.json({ code: 0, message: '捐献成功', data: result });
     } catch (error) { next(error); }

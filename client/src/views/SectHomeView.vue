@@ -3,6 +3,7 @@ import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useCharacterStore } from '../stores/character'
 import { useUiStore } from '../stores/ui'
+import { useNotificationStore } from '../stores/notification'
 import {
   getMySect, getSectList, createSect, getSectInfo,
   applySect, leaveSect, donateToSect, getSectMissions,
@@ -52,6 +53,7 @@ const showShop = ref(false)
 const buyConfirmItem: any = ref(null)
 
 onMounted(async () => {
+  useNotificationStore().setCount('sect', 0)
   await loadMySect()
 })
 
@@ -592,12 +594,13 @@ function onSearchInput() {
                 <span class="text-depth-400">升级消耗</span>
                 <span class="text-gold-400 font-medium">{{ ((sectDetail?.facilities?.spiritualVein || 1) * 5000 + 5000) }} 灵石</span>
               </div>
-              <button v-if="(sectDetail?.facilities?.spiritualVein || 1) < 10 && (sectDetail?.facilities?.spiritualVein || 1) <= (sectDetail?.level || 1)"
+              <button v-if="(sectDetail?.facilities?.spiritualVein || 1) < 10 && (sectDetail?.facilities?.spiritualVein || 1) < (sectDetail?.level || 1)"
                       class="btn-gold w-full py-2.5 text-sm tracking-wider"
                       @click="handleUpgradeVein">
                 升级至 Lv.{{ ((sectDetail?.facilities?.spiritualVein || 1) + 1) }}
               </button>
-              <div v-else class="text-xs text-jade-400/70 text-center py-2">已达当前上限</div>
+              <div v-else-if="(sectDetail?.facilities?.spiritualVein || 1) >= 10" class="text-xs text-jade-400/70 text-center py-2">已达最大等级</div>
+              <div v-else class="text-xs text-gold-400/70 text-center py-2">需先将宗门提升至 Lv.{{ ((sectDetail?.facilities?.spiritualVein || 1) + 1) }}</div>
             </div>
           </div>
           <button class="btn-secondary w-full mt-5 py-2.5 text-sm tracking-wider"

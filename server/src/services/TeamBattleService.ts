@@ -1,7 +1,8 @@
 import mongoose from 'mongoose';
-import { TeamRoom, Character, Attribute, Skill, SpeedRunRecord } from '../models';
+import { TeamRoom, Character, Attribute, Skill, SpeedRunRecord, MapProgress } from '../models';
 import { AppError } from '../middleware';
 import { attributeService } from './AttributeService';
+import { questService } from './QuestService';
 import { buildPlayerState, buildMonsterStates, useSkill, type PlayerBattleState, type SkillState, type MonsterState } from './BattleShared';
 import { dropService } from './DropService';
 import { achievementService } from './AchievementService';
@@ -871,17 +872,50 @@ export class TeamBattleService {
           } catch (e) {
             console.error('[Achievement] Failed to update team battle achievements:', e);
           }
+
+          // 标记地图为已通关（所有队员）
+          try {
+            for (const member of members) {
+              const existing = await MapProgress.findOne({ characterId: member._id, mapId: room.mapId });
+              if (existing) {
+                if (!existing.isCleared) {
+                  existing.isCleared = true;
+                  existing.clearedAt = new Date();
+                  await existing.save();
+                }
+              } else {
+                await new MapProgress({
+                  characterId: member._id,
+                  mapId: room.mapId,
+                  isUnlocked: true,
+                  isCleared: true,
+                  clearedAt: new Date(),
+                }).save();
+              }
+            }
+          } catch (e) {
+            console.error('[TeamBattle] Failed to mark map cleared:', e);
+          }
+
+          // 每日/每周任务追踪
+          for (const member of members) {
+            questService.reportProgress(member._id.toString(), 'daily_battle', 1).catch(() => {});
+            questService.reportProgress(member._id.toString(), 'weekly_boss_kill', 1).catch(() => {});
+          }
         }
       } catch (err) {
         console.error('[TeamBattle] Error distributing rewards:', err);
       }
     } else {
-      // Defeat - full heal all members
+      // Defeat - full heal all members + refund stamina
       try {
         const team = await TeamRoom.findById(new mongoose.Types.ObjectId(teamId));
         if (team) {
+          const mapConfig = MAP_CONFIG.find(m => m.id === room.mapId);
+          const staminaRefund = mapConfig?.type === '圣墟' ? 10 : 5;
           const members = await Character.find({ _id: { $in: team.members } });
           for (const member of members) {
+            member.stamina += staminaRefund;
             member.currentHp = member.maxHp;
             member.isInBattle = false;
             await member.save();

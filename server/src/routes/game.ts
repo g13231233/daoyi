@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { authMiddleware } from '../middleware';
 import {
   mapController, equipmentController, bagController,
@@ -16,6 +17,25 @@ import {
 const router = Router();
 
 router.use(authMiddleware);
+
+// 全局游戏接口速率限制：每 IP 每分钟 120 次
+const gameLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 120,
+  message: { code: 1005, message: '操作过于频繁，请稍后再试', data: null },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+router.use(gameLimiter);
+
+// 敏感操作单独限速：使用物品/突破/签到/领取
+const sensitiveLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  message: { code: 1005, message: '操作过于频繁，请稍后再试', data: null },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 // Online players
 router.get('/online', onlineController.list.bind(onlineController));
@@ -37,7 +57,7 @@ router.post('/equipment/toggle-lock', equipmentController.toggleLock.bind(equipm
 // Bag
 router.get('/bag', bagController.getBag.bind(bagController));
 router.post('/bag/expand', bagController.expand.bind(bagController));
-router.post('/bag/use-item', bagController.useItem.bind(bagController));
+router.post('/bag/use-item', sensitiveLimiter, bagController.useItem.bind(bagController));
 router.get('/bag/buffs', bagController.getBuffs.bind(bagController));
 
 // Skills
@@ -103,9 +123,9 @@ router.get('/leaderboard', leaderboardController.ranking.bind(leaderboardControl
 // Market
 router.get('/market/listings', marketController.listings.bind(marketController));
 router.get('/market/my-listings', marketController.myListings.bind(marketController));
-router.post('/market/list', marketController.listItem.bind(marketController));
+router.post('/market/list', sensitiveLimiter, marketController.listItem.bind(marketController));
 router.post('/market/cancel', marketController.cancel.bind(marketController));
-router.post('/market/buy', marketController.buy.bind(marketController));
+router.post('/market/buy', sensitiveLimiter, marketController.buy.bind(marketController));
 router.get('/market/info', marketController.marketInfo.bind(marketController));
 router.post('/market/expand-slot', marketController.expandSlot.bind(marketController));
 
@@ -162,7 +182,9 @@ router.post('/achievements/claim', achievementController.claim.bind(achievementC
 // Quest (任务)
 router.get('/quests', questController.list.bind(questController));
 router.post('/quests/claim', questController.claim.bind(questController));
-router.post('/quests/report-progress', questController.reportProgress.bind(questController));
+// 任务进度由服务端各业务系统自动追踪（战斗/炼丹/修炼等），
+// 不开放客户端手动上报接口，防止伪造进度。
+// 见 QuestService.reportProgress() 被各 Service 内部调用。
 
 // Skill Tree (技能树)
 router.get('/skill-tree', skillTreeController.getInfo.bind(skillTreeController));

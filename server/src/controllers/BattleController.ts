@@ -8,6 +8,10 @@ import { MAP_CONFIG, MONSTER_CONFIG } from '../types/game';
 import { AppError } from '../middleware';
 import { requireCharacter } from '../utils';
 
+// 服务端 PvE 战斗结果缓存，用于 finish 时验证胜利/失败（防客户端伪造）
+const pveBattleResults = new Map<string, { victory: boolean; mapId: number }>();
+const PVE_SESSION_TTL = 5 * 60 * 1000; // 5 分钟过期
+
 export class BattleController {
   async start(req: Request, res: Response, next: NextFunction) {
     try {
@@ -33,6 +37,8 @@ export class BattleController {
 
   async tick(req: Request, res: Response, next: NextFunction) {
     try {
+      const character = await requireCharacter(req.user!.userId);
+      const characterId = character._id;
       const { player, monsters, skills, skillIndex, mapId, currentWave } = req.body;
 
       if (!player || !monsters) {
@@ -41,6 +47,13 @@ export class BattleController {
 
       const result = processTick(player, monsters, skills || [], skillIndex);
       const wave = currentWave || 1;
+
+      // 存储战斗结果到服务端缓存，finish 时验证（防客户端伪造 victory）
+      if (result.finished) {
+        const cidStr = characterId.toString();
+        pveBattleResults.set(cidStr, { victory: result.victory, mapId: mapId || 0 });
+        setTimeout(() => pveBattleResults.delete(cidStr), PVE_SESSION_TTL);
+      }
 
       // If all monsters in current wave are dead, check for next wave
       if (result.finished && result.victory) {
@@ -97,7 +110,20 @@ export class BattleController {
   async finish(req: Request, res: Response, next: NextFunction) {
     try {
       const characterId = (await requireCharacter(req.user!.userId))._id;
-      const { mapId, victory, extraExpPct = 0, currentHp } = req.body;
+      const { mapId: clientMapId, extraExpPct = 0, currentHp } = req.body;
+
+      // 服务端验证：从 PvE 战斗结果缓存读取实际胜负，不接受客户端伪造的 victory
+      const storedResult = pveBattleResults.get(characterId.toString());
+      if (storedResult) {
+        pveBattleResults.delete(characterId.toString());
+      }
+      const victory = storedResult?.victory ?? false;
+      const mapId = storedResult?.mapId ?? clientMapId;
+
+      // extraExpPct 上限保护
+      if (typeof extraExpPct !== 'number' || extraExpPct < 0 || extraExpPct > 5) {
+        return res.status(400).json({ code: 1005, message: '无效的额外经验倍率', data: null });
+      }
 
       if (!mapId) {
         return res.status(400).json({ code: 1005, message: '缺少地图ID', data: null });

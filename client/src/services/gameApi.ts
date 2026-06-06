@@ -35,7 +35,7 @@ export async function getSetBonuses() {
 
 // Maps
 export async function getMaps() {
-  return http.get('/game/maps', { params: { characterId: localStorage.getItem('characterId') } })
+  return http.get('/game/maps')
 }
 
 export async function getMapMonsters(mapId: number) {
@@ -172,12 +172,12 @@ export async function arenaStartBattle(targetRank: number) {
   return http.post('/game/arena/start-battle', { targetRank })
 }
 
-export async function arenaBattleTick(player: any, monsters: any[], skills: any[], skillIndex?: number) {
-  return http.post('/game/arena/tick', { player, monsters, skills, skillIndex })
+export async function arenaBattleTick(skillIndex?: number) {
+  return http.post('/game/arena/tick', { skillIndex })
 }
 
-export async function arenaFinishBattle(targetRank: number, victory: boolean) {
-  return http.post('/game/arena/finish-battle', { targetRank, victory })
+export async function arenaFinishBattle(targetRank: number) {
+  return http.post('/game/arena/finish-battle', { targetRank })
 }
 
 // DaoYi Arena (道奕)
@@ -193,12 +193,12 @@ export async function daoYiStartBattle() {
   return http.post('/game/daoyi/start-battle', {})
 }
 
-export async function daoYiBattleTick(player: any, monsters: any[], skills: any[], skillIndex?: number) {
-  return http.post('/game/daoyi/tick', { player, monsters, skills, skillIndex })
+export async function daoYiBattleTick(skillIndex?: number) {
+  return http.post('/game/daoyi/tick', { skillIndex })
 }
 
-export async function daoYiFinishBattle(victory: boolean) {
-  return http.post('/game/daoyi/finish-battle', { victory })
+export async function daoYiFinishBattle() {
+  return http.post('/game/daoyi/finish-battle', {})
 }
 
 export async function daoYiExchange(itemName: string) {
@@ -327,16 +327,16 @@ export async function startTowerFloor(floor: number) {
   return http.post('/game/tower/start', { floor })
 }
 
-export async function towerTick(player: any, monsters: any[], skills: any[], skillIndex?: number) {
-  return http.post('/game/tower/tick', { player, monsters, skills, skillIndex })
+export async function towerTick(skillIndex?: number) {
+  return http.post('/game/tower/tick', { skillIndex })
 }
 
-export async function towerUseSkill(skillIndex: number, player: any, monsters: any[], skills: any[]) {
-  return http.post('/game/tower/skill', { skillIndex, player, monsters, skills })
+export async function towerUseSkill(skillIndex: number) {
+  return http.post('/game/tower/skill', { skillIndex })
 }
 
-export async function finishTowerFloor(floor: number, victory: boolean) {
-  return http.post('/game/tower/finish', { floor, victory })
+export async function finishTowerFloor(floor: number) {
+  return http.post('/game/tower/finish', { floor })
 }
 
 // ════════════════════════════════════════

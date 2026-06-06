@@ -9,6 +9,7 @@ export interface IUser extends Document {
   loginAttempts: number;
   lockedUntil: Date | null;
   contact: string;
+  registerIp: string;
   isBanned: boolean;
   bannedReason: string;
   bannedAt: Date | null;
@@ -54,6 +55,10 @@ const UserSchema = new Schema<IUser>(
       default: null,
     },
     contact: {
+      type: String,
+      default: '',
+    },
+    registerIp: {
       type: String,
       default: '',
     },

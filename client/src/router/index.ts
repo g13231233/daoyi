@@ -204,6 +204,15 @@ const router = createRouter({
       component: () => import('../views/SkillTreeView.vue'),
       meta: { requiresAuth: true, requiresCharacter: true },
     },
+    // ═══ 别名/重定向 ═══
+    { path: '/ranking', redirect: '/leaderboard' },
+    { path: '/meridian', redirect: '/skill-tree' },
+    { path: '/vault', redirect: '/shop' },
+    { path: '/title', redirect: '/titles' },
+    { path: '/achievement', redirect: '/achievements' },
+    { path: '/checkin', redirect: '/' },
+    { path: '/redeem', redirect: '/' },
+    // ═══ 管理后台 ═══
     {
       path: '/admin',
       name: 'Admin',

@@ -206,26 +206,25 @@ export class AlchemyService {
   }
 
   /**
-   * 收丹（批量收取）
+   * 收丹（批量收取）—— 使用原子操作防止竞态条件
    */
   async collectPills(characterId: mongoose.Types.ObjectId, slotIndices: number[]) {
-    const alchemy = await Alchemy.findOne({ characterId });
-    if (!alchemy) throw new AppError(2004, '角色不存在');
-
     const character = await Character.findById(characterId);
     if (!character) throw new AppError(2004, '角色不存在');
 
-    const now = Date.now();
-    const collected: { pillName: string; quality: string }[] = [];
+    // 仅读取：确定要收集的炉位列表
+    const alchemyCheck = await Alchemy.findOne({ characterId });
+    if (!alchemyCheck) throw new AppError(2004, '角色不存在');
 
+    const now = Date.now();
     const indicesToCollect = slotIndices.length > 0
       ? slotIndices
-      : alchemy.furnaces.filter(f => f.pillName !== null && f.startedAt !== null).map(f => f.index);
+      : alchemyCheck.furnaces.filter(f => f.pillName !== null && f.startedAt !== null).map(f => f.index);
 
-    // Pre-check bag capacity: count new unique pill types that will be added
+    // 预检背包容量
     const readyNewTypes = new Set<string>();
     for (const idx of indicesToCollect) {
-      const slot = alchemy.furnaces.find(f => f.index === idx);
+      const slot = alchemyCheck.furnaces.find(f => f.index === idx);
       if (!slot || !slot.pillName || !slot.startedAt) continue;
       const herb = FARM_HERBS.find(h => h.name === slot.herbName);
       if (!herb) continue;
@@ -239,101 +238,132 @@ export class AlchemyService {
       await bagService.ensureBagSpace(characterId, readyNewTypes.size);
     }
 
-    // Load skill tree for alchemy yield bonus
+    // 技能树丹道加成
     const skillAlloc = await skillTreeService.loadAllocations(characterId);
-    const alchemyYieldMult = skillTreeService.getAlchemyYieldBonus(skillAlloc);
-    const extraChance = alchemyYieldMult - 1;
+    const extraChance = skillTreeService.getAlchemyYieldBonus(skillAlloc) - 1;
 
+    const collected: { pillName: string; quality: string }[] = [];
+    const pillIncMap: Record<string, number> = {};
+    let totalExpGained = 0;
+    let totalRefined = 0;
+
+    // 原子收集：逐个炉位用 findOneAndUpdate 加锁，防止并发重复领取
     for (const idx of indicesToCollect) {
-      const slot = alchemy.furnaces.find(f => f.index === idx);
+      const claimed = await Alchemy.findOneAndUpdate(
+        {
+          characterId,
+          [`furnaces.${idx}.pillName`]: { $ne: null },
+          [`furnaces.${idx}.startedAt`]: { $ne: null },
+        },
+        {
+          $set: {
+            [`furnaces.${idx}.pillName`]: null,
+            [`furnaces.${idx}.herbName`]: null,
+            [`furnaces.${idx}.startedAt`]: null,
+          },
+        },
+        { new: false }
+      );
+
+      // 返回 null 说明其他请求已先收集此炉位
+      if (!claimed) continue;
+
+      const slot = claimed.furnaces.find(f => f.index === idx);
       if (!slot || !slot.pillName || !slot.startedAt) continue;
 
-      // 计算炼制时间
       const herb = FARM_HERBS.find(h => h.name === slot.herbName);
       if (!herb) continue;
       const refineTime = ALCHEMY_REFINE_TIMES[herb.rarity] || 600;
-      const elapsed = (now - slot.startedAt.getTime()) / 1000;
-      if (elapsed < refineTime) continue;
+      if ((now - slot.startedAt.getTime()) / 1000 < refineTime) continue;
 
-      // 产出品质按丹药固定（PILL_QUALITIES），不随机
       const qualityIndex = PILL_QUALITIES[slot.pillName];
       if (qualityIndex === undefined) continue;
       const outputQuality = ALCHEMY_QUALITY_NAMES[qualityIndex];
 
-      // 技能树丹道加成：概率额外产出
       const qty = Math.random() < extraChance ? 2 : 1;
-
-      // 存入角色丹药背包
-      const currentQty = character.pillInventory?.get(slot.pillName) || 0;
-      character.pillInventory.set(slot.pillName, currentQty + qty);
+      pillIncMap[slot.pillName] = (pillIncMap[slot.pillName] || 0) + qty;
 
       for (let i = 0; i < qty; i++) {
         collected.push({ pillName: slot.pillName, quality: outputQuality });
       }
 
-      // 清空炉位
-      slot.pillName = null;
-      slot.herbName = null;
-      slot.startedAt = null;
-
-      // 炼丹经验
-      const expReward = ALCHEMY_EXP_REWARDS[herb.rarity] || 15;
-      alchemy.exp += expReward;
-      alchemy.totalRefined = (alchemy.totalRefined || 0) + qty;
+      totalExpGained += ALCHEMY_EXP_REWARDS[herb.rarity] || 15;
+      totalRefined += qty;
     }
 
-    character.markModified('pillInventory');
-    await character.save();
+    // 没有任何炉位被成功收集
+    if (collected.length === 0) {
+      return {
+        furnaces: alchemyCheck.furnaces,
+        collected: [],
+        leveledUp: false,
+        newLevel: alchemyCheck.level,
+        alchemyExp: alchemyCheck.exp,
+        nextLevelExp: this.getLevelUpExp(alchemyCheck.level),
+      };
+    }
+
+    // 原子更新角色丹药背包
+    const pillIncKeys = Object.keys(pillIncMap);
+    if (pillIncKeys.length > 0) {
+      const incObj: Record<string, number> = {};
+      for (const key of pillIncKeys) {
+        incObj[`pillInventory.${key}`] = pillIncMap[key];
+      }
+      await Character.findByIdAndUpdate(characterId, { $inc: incObj });
+    }
+
+    // 原子更新炼丹经验
+    await Alchemy.findOneAndUpdate({ characterId }, { $inc: { exp: totalExpGained, totalRefined } });
 
     // 升级检查
+    const updatedAlchemy = await Alchemy.findOne({ characterId });
     let leveledUp = false;
-    while (alchemy.level < 30) {
-      const needed = this.getLevelUpExp(alchemy.level);
-      if (alchemy.exp >= needed) {
-        alchemy.exp -= needed;
-        alchemy.level++;
-        leveledUp = true;
-      } else {
-        break;
+    if (updatedAlchemy) {
+      while (updatedAlchemy.level < 30) {
+        const needed = this.getLevelUpExp(updatedAlchemy.level);
+        if (updatedAlchemy.exp >= needed) {
+          updatedAlchemy.exp -= needed;
+          updatedAlchemy.level++;
+          leveledUp = true;
+        } else {
+          break;
+        }
+      }
+      if (leveledUp) {
+        await updatedAlchemy.save();
       }
     }
 
-    alchemy.markModified('furnaces');
-    await alchemy.save();
+    // 最终状态（用于返回值）
+    const finalAlchemy = updatedAlchemy || alchemyCheck;
 
-    // 成就追踪：炼制丹药
+    // 成就追踪
     try {
-      if (collected.length > 0) {
-        await achievementService.updateProgress(characterId.toString(), 'pill_refine', collected.length);
-        // 检查最高品质丹药
-        let maxQualityIndex = -1;
-        for (const c of collected) {
-          const qi = PILL_QUALITIES[c.pillName];
-          if (qi !== undefined && qi > maxQualityIndex) maxQualityIndex = qi;
-        }
-        if (maxQualityIndex >= 0) {
-          await achievementService.updateProgress(characterId.toString(), 'pill_quality', 0, {
-            qualityIndex: maxQualityIndex,
-          });
-        }
+      await achievementService.updateProgress(characterId.toString(), 'pill_refine', collected.length);
+      let maxQualityIndex = -1;
+      for (const c of collected) {
+        const qi = PILL_QUALITIES[c.pillName];
+        if (qi !== undefined && qi > maxQualityIndex) maxQualityIndex = qi;
+      }
+      if (maxQualityIndex >= 0) {
+        await achievementService.updateProgress(characterId.toString(), 'pill_quality', 0, { qualityIndex: maxQualityIndex });
       }
     } catch (e) {
       console.error('[Achievement] Failed to update alchemy progress:', e);
     }
 
-    // 每日/每周任务：炼制丹药
-    if (collected.length > 0) {
-      questService.reportProgress(characterId.toString(), 'daily_refine', collected.length).catch(() => {});
-      questService.reportProgress(characterId.toString(), 'weekly_refine', collected.length).catch(() => {});
-    }
+    // 任务进度
+    questService.reportProgress(characterId.toString(), 'daily_refine', collected.length).catch(() => {});
+    questService.reportProgress(characterId.toString(), 'weekly_refine', collected.length).catch(() => {});
 
     return {
-      furnaces: alchemy.furnaces,
+      furnaces: finalAlchemy.furnaces,
       collected,
       leveledUp,
-      newLevel: alchemy.level,
-      alchemyExp: alchemy.exp,
-      nextLevelExp: this.getLevelUpExp(alchemy.level),
+      newLevel: finalAlchemy.level,
+      alchemyExp: finalAlchemy.exp,
+      nextLevelExp: this.getLevelUpExp(finalAlchemy.level),
     };
   }
 

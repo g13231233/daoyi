@@ -222,6 +222,10 @@ export class MailService {
     }
 
     const skillUpdates: Promise<any>[] = [];
+    // Accumulate atomic changes separately to prevent lost updates on concurrent claimAllMail
+    let totalCarbon = 0;
+    const pillAdditions = new Map<string, number>();
+    const materialAdditions = new Map<string, number>();
 
     for (const mail of mails) {
       for (const attachment of mail.attachments) {
@@ -243,17 +247,17 @@ export class MailService {
           if (attachment.name === '灵石') {
             totalStones += attachment.quantity;
           } else if (attachment.name === '灵铁') {
-            character.carbon = Math.min((character.carbon || 0) + (attachment.quantity || 1), 9999);
+            totalCarbon += attachment.quantity || 1;
           } else if (HERB_NAMES.has(attachment.name) || ENCHANT_MATERIAL_MAP[attachment.name]) {
-            const current = character.materialInventory?.get(attachment.name) || 0;
-            character.materialInventory!.set(attachment.name, Math.min(current + (attachment.quantity || 1), 9999));
+            const current = materialAdditions.get(attachment.name) || 0;
+            materialAdditions.set(attachment.name, Math.min(current + (attachment.quantity || 1), 9999));
           } else {
-            const current = character.pillInventory?.get(attachment.name) || 0;
-            character.pillInventory!.set(attachment.name, Math.min(current + (attachment.quantity || 1), 9999));
+            const current = pillAdditions.get(attachment.name) || 0;
+            pillAdditions.set(attachment.name, Math.min(current + (attachment.quantity || 1), 9999));
           }
         } else if (attachment.type === 'item') {
-          const currentQty = character.pillInventory?.get(attachment.name) || 0;
-          character.pillInventory!.set(attachment.name, Math.min(currentQty + (attachment.quantity || 1), 9999));
+          const current = pillAdditions.get(attachment.name) || 0;
+          pillAdditions.set(attachment.name, Math.min(current + (attachment.quantity || 1), 9999));
         } else if (attachment.type === 'skill') {
           // Derive base skill name
           let baseName = attachment.itemId || '';
@@ -277,8 +281,8 @@ export class MailService {
             );
           }
         } else if (attachment.type === 'pill') {
-          const currentQty = character.pillInventory?.get(attachment.name) || 0;
-          character.pillInventory!.set(attachment.name, Math.min(currentQty + (attachment.quantity || 1), 9999));
+          const current = pillAdditions.get(attachment.name) || 0;
+          pillAdditions.set(attachment.name, Math.min(current + (attachment.quantity || 1), 9999));
         }
       }
       mail.isClaimed = true;
@@ -286,8 +290,33 @@ export class MailService {
       claimedCount++;
     }
 
-    character.spiritStones += totalStones;
-    await Promise.all([...mails.map(m => m.save()), character.save(), ...skillUpdates]);
+    // Apply atomic field updates first (spiritStones, carbon)
+    const atomicInc: Record<string, number> = {};
+    if (totalStones > 0) atomicInc.spiritStones = totalStones;
+    if (totalCarbon > 0) atomicInc.carbon = totalCarbon;
+    if (Object.keys(atomicInc).length > 0) {
+      await Character.findByIdAndUpdate(characterId, { $inc: atomicInc });
+    }
+
+    // Apply Map-based updates on a fresh character load to reduce lost-update window
+    if (pillAdditions.size > 0 || materialAdditions.size > 0) {
+      const freshChar = await Character.findById(characterId);
+      if (freshChar) {
+        for (const [name, qty] of pillAdditions) {
+          const current = freshChar.pillInventory?.get(name) || 0;
+          freshChar.pillInventory!.set(name, Math.min(current + qty, 9999));
+        }
+        for (const [name, qty] of materialAdditions) {
+          const current = freshChar.materialInventory?.get(name) || 0;
+          freshChar.materialInventory!.set(name, Math.min(current + qty, 9999));
+        }
+        freshChar.markModified('pillInventory');
+        freshChar.markModified('materialInventory');
+        await freshChar.save();
+      }
+    }
+
+    await Promise.all([...mails.map(m => m.save()), ...skillUpdates]);
 
     await notificationService.pushMailNotification(characterId);
 

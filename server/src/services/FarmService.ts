@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { Farm, IFarm } from '../models/Farm';
 import { Character } from '../models/Character';
 import { AppError } from '../middleware/errorHandler';
+import { withLock } from '../utils';
 import { bagService } from './BagService';
 import { achievementService } from './AchievementService';
 import { questService } from './QuestService';
@@ -115,6 +116,7 @@ export class FarmService {
     const character = await Character.findById(characterId);
     if (!character) throw new AppError(2004, '角色不存在');
 
+    return withLock(`farm:${characterId}`, async () => {
     let totalExp = 0;
     const herbCount: Record<string, number> = {};
     const now = Date.now();
@@ -122,6 +124,22 @@ export class FarmService {
     const indicesToHarvest = plotIndices.length > 0
       ? plotIndices
       : farm.plots.filter(p => p.herbId !== null && p.plantedAt !== null).map(p => p.index);
+
+    // 预检查：指定地块是否有成熟作物
+    let anyReady = false;
+    for (const idx of indicesToHarvest) {
+      const plot = farm.plots.find(p => p.index === idx);
+      if (!plot || !plot.herbId || !plot.plantedAt) continue;
+      const herb = FARM_HERBS.find(h => h.id === plot.herbId);
+      if (!herb) continue;
+      if ((now - plot.plantedAt.getTime()) / 1000 >= herb.growthTime) {
+        anyReady = true;
+        break;
+      }
+    }
+    if (!anyReady && indicesToHarvest.length > 0) {
+      throw new AppError(9001, '作物尚未成熟');
+    }
 
     // Pre-check bag capacity: count new unique herb types that will be added
     const readyNewTypes = new Set<string>();
@@ -224,6 +242,7 @@ export class FarmService {
       harvests: Object.entries(herbCount).map(([herbName, count]) => ({ herbName, count })),
       availableHerbs,
     };
+    });
   }
 
   /**
@@ -279,6 +298,7 @@ export class FarmService {
     const farm = await Farm.findOne({ characterId });
     if (!farm) throw new AppError(2004, '角色不存在');
 
+    return withLock(`farm-expand:${characterId}`, async () => {
     if (farm.plotCount >= FARM_MAX_PLOTS) {
       throw new AppError(9001, '地块已达上限');
     }
@@ -344,6 +364,7 @@ export class FarmService {
       carbonCost,
       expandType: 'normal' as const,
     };
+    });
   }
 
   /**

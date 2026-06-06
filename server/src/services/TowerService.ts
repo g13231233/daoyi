@@ -2,7 +2,10 @@ import mongoose from 'mongoose';
 import { Character, Equipment, Skill, TowerProgress, Mail, Attribute } from '../models';
 import { attributeService } from './AttributeService';
 import { sectService } from './SectService';
-import { buildPlayerState, processTick, MonsterState, PlayerBattleState, SkillState } from './BattleShared';
+import {
+  buildPlayerState, processTick, useSkill as battleUseSkill,
+  MonsterState, PlayerBattleState, SkillState, BattleTickResult,
+} from './BattleShared';
 import {
   TOWER_BASE_MONSTER, TOWER_MONSTER_PASSIVE_POOL,
   PASSIVE_SKILLS, ACTIVE_SKILLS, ALL_SKILLS,
@@ -10,6 +13,16 @@ import {
 import { getRedis } from '../config/redis';
 import { achievementService } from './AchievementService';
 import { questService } from './QuestService';
+import { AppError } from '../middleware/errorHandler';
+
+/** 服务端战斗会话，防止客户端伪造战斗结果 */
+interface TowerBattleSession {
+  player: PlayerBattleState;
+  monsters: MonsterState[];
+  skills: SkillState[];
+  floor: number;
+  startedAt: number;
+}
 
 interface TowerMonsterConfig {
   name: string;
@@ -58,6 +71,71 @@ function getTowerScale(floor: number): number {
 }
 
 export class TowerService {
+  /** 服务端战斗会话存储，key=characterId.toString() */
+  private sessions = new Map<string, TowerBattleSession>();
+  private readonly SESSION_TTL = 10 * 60 * 1000; // 10 分钟过期
+
+  private getSession(characterId: string): TowerBattleSession | null {
+    const session = this.sessions.get(characterId);
+    if (!session) return null;
+    if (Date.now() - session.startedAt > this.SESSION_TTL) {
+      this.sessions.delete(characterId);
+      return null;
+    }
+    return session;
+  }
+
+  private setSession(characterId: string, session: TowerBattleSession): void {
+    this.sessions.set(characterId, session);
+  }
+
+  private deleteSession(characterId: string): void {
+    this.sessions.delete(characterId);
+  }
+
+  /**
+   * 服务端 tick：使用存储的战斗状态，客户端只传 skillIndex
+   */
+  processTickFromSession(characterId: string, skillIndex?: number): BattleTickResult | null {
+    const session = this.getSession(characterId);
+    if (!session) return null;
+    const result = processTick(session.player, session.monsters, session.skills, skillIndex);
+    // processTick 直接修改了 session 中的对象引用，无需重新赋值
+    return result;
+  }
+
+  /**
+   * 服务端 useSkill：使用存储的战斗状态，客户端只传 skillIndex
+   */
+  useSkillFromSession(characterId: string, skillIndex: number) {
+    const session = this.getSession(characterId);
+    if (!session) return null;
+    const result = battleUseSkill(skillIndex, session.player, session.monsters, session.skills);
+    return result;
+  }
+
+  /**
+   * 服务端结算：根据存储的战斗状态判断胜负，不信任客户端传来的 victory
+   */
+  async finishFromServer(characterId: mongoose.Types.ObjectId, floor: number) {
+    const cid = characterId.toString();
+    const session = this.getSession(cid);
+    if (!session) {
+      throw new AppError(1005, '战斗状态已过期，请重新挑战');
+    }
+    if (session.floor !== floor) {
+      throw new AppError(1005, '楼层不匹配');
+    }
+
+    const allMonstersDead = session.monsters.every(m => m.hp <= 0);
+    const victory = allMonstersDead;
+
+    // 清除会话
+    this.deleteSession(cid);
+
+    return this.finishFloor(characterId, floor, victory);
+  }
+
   /**
    * Build monster state from config
    */
@@ -287,17 +365,23 @@ export class TowerService {
   async startFloor(characterId: mongoose.Types.ObjectId, floor: number) {
     const character = await Character.findById(characterId);
     if (!character) throw new Error('Character not found');
+    if (!Number.isInteger(floor) || floor < 1) {
+      throw new AppError(1005, '无效的楼层参数');
+    }
 
-    if (character.isInBattle) {
+    const started = await Character.findOneAndUpdate(
+      { _id: characterId, isInBattle: false },
+      { isInBattle: true },
+      { new: true }
+    );
+    if (!started) {
       throw new Error('已在战斗中');
     }
 
-    // Mark as in battle
-    await Character.findByIdAndUpdate(characterId, { isInBattle: true });
-
-    const attrs = await attributeService.getEffectiveAttributes(characterId);
-    const passiveEffects = await attributeService.getPassiveEffects(characterId);
-    const playerState = buildPlayerState(attrs, character, passiveEffects);
+    try {
+      const attrs = await attributeService.getEffectiveAttributes(characterId);
+      const passiveEffects = await attributeService.getPassiveEffects(characterId);
+      const playerState = buildPlayerState(attrs, character, passiveEffects);
 
     // Reset HP to full for each floor
     playerState.hp = playerState.maxHp;
@@ -395,6 +479,15 @@ export class TowerService {
       rarity: pe.rarity,
     }));
 
+    // 存储服务端战斗会话，防止客户端伪造战斗结果
+    this.setSession(characterId.toString(), {
+      player: playerState,
+      monsters: [monster],
+      skills: skillStates,
+      floor,
+      startedAt: Date.now(),
+    });
+
     return {
       player: playerState,
       monsters: [monster],
@@ -403,6 +496,11 @@ export class TowerService {
       floor,
       isBoss: floor % 10 === 0,
     };
+    } catch (error) {
+      // Reset isInBattle on error to prevent permanent battle lock
+      await Character.findByIdAndUpdate(characterId, { isInBattle: false });
+      throw error;
+    }
   }
 
   async finishFloor(characterId: mongoose.Types.ObjectId, floor: number, victory: boolean) {

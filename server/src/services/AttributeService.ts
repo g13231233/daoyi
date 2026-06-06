@@ -182,7 +182,7 @@ export class AttributeService {
 
     // Cap crit rate and dodge at 80%
     const cappedCritRate = Math.min(80, flatCritRate * (1 + sp.critRate / 100 + titleCritRatePct + titleAllPct + pillAllBoost));
-    const cappedDodge = Math.min(80, flatDodge * (1 + titleDodgePct + titleAllPct + pillAllBoost));
+    const cappedDodge = Math.min(80, flatDodge * (1 + sp.dodge / 100 + titleDodgePct + titleAllPct + pillAllBoost));
 
     // Cap lifeSteal at 80%, controlImmune at 100%
     const cappedLifeSteal = Math.min(80, flatLifeSteal * totalLifeStealPct * (1 + titleLifeStealPct + titleAllPct + pillAllBoost));

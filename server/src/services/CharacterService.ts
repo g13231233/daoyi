@@ -11,6 +11,7 @@ import { getRedis } from '../config/redis';
 import { PASSIVE_SKILLS, EQUIPMENT_QUALITIES } from '../types/game';
 import { achievementService } from './AchievementService';
 import { questService } from './QuestService';
+import { withLock } from '../utils';
 import { MAP_CONFIG, REALM_CONFIG, REALMS, getExpRequired } from '../types/game';
 import { TITLE_CONFIG_MAP } from '../data/titles';
 import { skillTreeService } from './SkillTreeService';
@@ -249,6 +250,7 @@ export class CharacterService {
     const character = await Character.findOne({ userId: new mongoose.Types.ObjectId(userId) });
     if (!character) throw new AppError(2004, '角色不存在');
 
+    return withLock(`breakthrough:${character._id}`, async () => {
     // Check breakthrough cooldown
     const now = new Date();
     if (character.breakthroughCooldownUntil && character.breakthroughCooldownUntil > now) {
@@ -331,10 +333,17 @@ export class CharacterService {
     // Calculate exp required for current sub-level
     const expNeeded = getExpRequired(realmConfig.baseExp, character.realmLevel);
 
-    // Check exp
-    if (character.exp < expNeeded) {
+    // Atomic exp deduction — prevents race condition (双花经验)
+    const deducted = await Character.findOneAndUpdate(
+      { _id: character._id, exp: { $gte: expNeeded } },
+      { $inc: { exp: -expNeeded } },
+      { new: true, select: 'exp' }
+    );
+    if (!deducted) {
       throw new AppError(3001, '经验不足，无法突破');
     }
+    // Update local character object with deducted exp (其他字段不变)
+    character.exp = deducted.exp;
 
     // Check and deduct breakthrough pills from inventory
     if (pillCount > 0) {
@@ -366,8 +375,9 @@ export class CharacterService {
       character.consecutiveFailures = (character.consecutiveFailures || 0) + 1;
 
       // Exp penalty: lose 25% of current breakthrough's required exp
-      const expPenalty = Math.floor(expNeeded * 0.25);
-      character.exp = Math.max(0, character.exp - expPenalty);
+      // exp 已在原子操作中预扣 expNeeded，此处返还 75%（即实际扣 25%）
+      const expBack = Math.floor(expNeeded * 0.75);
+      character.exp += expBack;
 
       // Set 10-second cooldown
       character.breakthroughCooldownUntil = new Date(now.getTime() + 10000);
@@ -378,7 +388,7 @@ export class CharacterService {
         message: '突破失败',
         consecutiveFailures: character.consecutiveFailures,
         successRate,
-        expPenalty,
+        expPenalty: Math.floor(expNeeded * 0.25),
         remainingExp: character.exp,
         cooldownUntil: character.breakthroughCooldownUntil.getTime(),
       };
@@ -388,8 +398,7 @@ export class CharacterService {
     character.consecutiveFailures = 0;
     character.breakthroughCooldownUntil = null;
 
-    // Deduct exp for current level
-    character.exp -= expNeeded;
+    // 成功：exp 已在原子操作中预扣，无需再扣
 
     // Level up
     const isMajorBreakthrough = character.realmLevel === 9;
@@ -479,6 +488,7 @@ export class CharacterService {
       attributes: attrs,
       remainingExp: character.exp,
     };
+    });
   }
 
   /**

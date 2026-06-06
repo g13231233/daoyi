@@ -8,10 +8,12 @@ import { Alchemy } from '../models/Alchemy';
 import { TowerProgress } from '../models/TowerProgress';
 import { ArenaRanking } from '../models/ArenaRanking';
 import { AppError } from '../middleware/errorHandler';
+import { withLock } from '../utils';
 import {
   MAIN_QUESTS, DAILY_QUESTS, WEEKLY_QUESTS, QUEST_MAP,
   QuestDef, QuestReward,
 } from '../data/quests';
+import { FARM_HERBS, ENCHANT_MATERIAL_MAP } from '../types/game';
 
 const REALMS = ['练气', '筑基', '金丹', '元婴', '化神', '炼虚', '合体', '大乘', '渡劫', '仙尊', '圣尊', '道尊'];
 
@@ -267,9 +269,13 @@ class QuestService {
         return (alchemy as any)?.totalRefined >= target;
       }
       case 'set_bonus': {
-        // 统计已激活的不同套装名
-        const setNames = new Set(equippedSlots.filter(e => (e as any).setName).map((e: any) => e.setName));
-        return setNames.size >= target;
+        // 检查是否有任一套装凑齐 target 件
+        const setCounts: Record<string, number> = {};
+        for (const e of equippedSlots) {
+          const name = (e as any).setName;
+          if (name) setCounts[name] = (setCounts[name] || 0) + 1;
+        }
+        return Object.values(setCounts).some(c => c >= target);
       }
       case 'enhance_max': {
         const maxEnhance = equippedSlots.reduce((max: number, e: any) => Math.max(max, e.enhanceLevel || 0), 0);
@@ -384,6 +390,7 @@ class QuestService {
     const quest = QUEST_MAP.get(questId);
     if (!quest) throw new AppError(9701, '任务不存在');
 
+    return withLock(`quest:${characterId}`, async () => {
     let record = await this.ensureRecord(characterId);
     record = await this.checkDailyReset(record);
     record = await this.checkWeeklyReset(record);
@@ -402,6 +409,7 @@ class QuestService {
       default:
         throw new AppError(9702, '未知任务类型');
     }
+    });
   }
 
   /**
@@ -483,14 +491,11 @@ class QuestService {
     return { rewards: quest.rewards };
   }
 
-  // 材料类物品清单（放入 materialInventory）
-  private readonly MATERIAL_NAMES = new Set([
+  // 材料类物品清单（放入 materialInventory），从游戏常量动态生成以保持同步
+  private readonly MATERIAL_NAMES: ReadonlySet<string> = new Set([
     '灵铁', '灵泉', '异火',
-    '凝露草', '青铜叶', '血玉参', '青灵藤', '紫纹花', '冰晶草',
-    '千年灵芝', '龙须藤', '金纹果', '天元花', '龙血芝', '九阳草', '七彩莲', '仙灵果',
-    '树妖精魄', '蟒王毒囊', '玄铁精髓', '丹鹤灵羽', '蛟龙鳞片', '火凤翎羽',
-    '玄冥鬼气', '药神残念', '雷公雷印', '药灵精华', '古兽精血', '道蕴灵核',
-    '混元道种', '混沌真炎',
+    ...FARM_HERBS.map(h => h.name),
+    ...Object.keys(ENCHANT_MATERIAL_MAP),
   ]);
 
   /**
@@ -510,7 +515,9 @@ class QuestService {
           break;
         case 'item':
           if (reward.name) {
-            if (this.MATERIAL_NAMES.has(reward.name)) {
+            if (reward.name === '仙界令牌' || reward.name === '天界令牌') {
+              character.heavenTokens += reward.quantity || 1;
+            } else if (this.MATERIAL_NAMES.has(reward.name)) {
               const count = character.materialInventory.get(reward.name) || 0;
               character.materialInventory.set(reward.name, count + (reward.quantity || 1));
               materialChanged = true;

@@ -3,6 +3,7 @@ import { Character, Equipment } from '../models';
 import { attributeService } from './AttributeService';
 import { questService } from './QuestService';
 import { AppError } from '../middleware';
+import { withLock } from '../utils';
 import { EQUIPMENT_SETS } from '../types/game';
 
 const SLOT_NAMES = ['武器', '头部', '胸部', '手部', '腿部', '脚部', '法器', '披风'];
@@ -23,6 +24,7 @@ export class EquipmentService {
     const equipment = await Equipment.findOne({ _id: new mongoose.Types.ObjectId(equipmentId), characterId });
     if (!equipment) throw new AppError(4001, '装备不存在');
 
+    return withLock(`equip:${equipmentId}`, async () => {
     // Unequip any current item in the same slot
     await Equipment.updateMany(
       { characterId, equipSlot: equipment.equipSlot, _id: { $ne: equipment._id } },
@@ -36,6 +38,7 @@ export class EquipmentService {
     await attributeService.recalcEquipmentBonuses(characterId);
 
     return { equipped: true, slot: SLOT_NAMES[equipment.equipSlot] };
+    });
   }
 
   /**
@@ -58,6 +61,10 @@ export class EquipmentService {
    */
   async decomposeItems(characterId: mongoose.Types.ObjectId, equipmentIds: string[]) {
     const objectIds = equipmentIds.map(id => new mongoose.Types.ObjectId(id));
+
+    // Lock on the sorted equipment IDs to prevent concurrent decomposition of same items
+    const lockKey = objectIds.map(id => id.toString()).sort().join(',');
+    return withLock(`decompose:${characterId}:${lockKey}`, async () => {
     const items = await Equipment.find({ _id: { $in: objectIds }, characterId, isEquipped: false });
 
     if (items.length === 0) throw new AppError(4001, '装备不存在或已装备');
@@ -88,6 +95,7 @@ export class EquipmentService {
       decomposed: items.length,
       obtainedCarbon: totalCarbon,
     };
+    });
   }
 
   /**

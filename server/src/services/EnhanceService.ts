@@ -4,6 +4,7 @@ import { attributeService } from './AttributeService';
 import { sectService } from './SectService';
 import { questService } from './QuestService';
 import { AppError } from '../middleware';
+import { withLock } from '../utils';
 
 export class EnhanceService {
   /**
@@ -17,6 +18,7 @@ export class EnhanceService {
 
     if (!equipment) throw new AppError(4001, '装备不存在');
 
+    return withLock(`enhance:${equipment._id}`, async () => {
     // Check max level
     if (equipment.enhanceLevel >= 20) {
       throw new AppError(4005, '装备已达最大强化等级 (20级)');
@@ -50,7 +52,8 @@ export class EnhanceService {
     // Simpler approach: recalc from stored base * (1 + enhanceLevel * 0.10) in AttributeService
     // So we keep baseAttr as original and handle multiplier in AttributeService
 
-    await Promise.all([character.save(), equipment.save()]);
+    await equipment.save();
+    await character.save();
 
     // Recalculate equipment bonuses
     await attributeService.recalcEquipmentBonuses(characterId);
@@ -72,6 +75,7 @@ export class EnhanceService {
       remainingCarbon: character.carbon,
       remainingStones: character.spiritStones,
     };
+    });
   }
 
   /**

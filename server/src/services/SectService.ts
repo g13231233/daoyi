@@ -8,6 +8,8 @@ import {
 } from '../models';
 import { AppError } from '../middleware';
 import { escapeRegex } from '../utils';
+import { getRedis } from '../config/redis';
+import { getIO } from '../socket';
 import { mailService } from './MailService';
 import { titleService } from './TitleService';
 import { achievementService } from './AchievementService';
@@ -187,7 +189,19 @@ class SectService {
     const sectsWithInfo = await Promise.all(sects.map(async (s) => {
       const leader = await Character.findById(s.leaderId).select('name realm realmLevel');
       const memberCount = await SectMember.countDocuments({ sectId: s._id });
-      return { ...s, leaderName: leader?.name || '未知', leaderRealm: leader ? `${leader.realm}${leader.realmLevel}重` : '', memberCount };
+      return {
+        _id: s._id,
+        name: s.name,
+        level: s.level,
+        prestige: s.prestige,
+        joinMode: s.joinMode,
+        declaration: s.declaration,
+        leaderName: leader?.name || '未知',
+        leaderRealm: leader ? `${leader.realm}${leader.realmLevel}重` : '',
+        memberCount,
+        maxMembers: s.maxMembers,
+        createdAt: s.createdAt,
+      };
     }));
 
     return { list: sectsWithInfo, total, page, pageSize };
@@ -198,31 +212,63 @@ class SectService {
     const sect = await Sect.findById(sectIdStr);
     if (!sect) throw new AppError(9002, '宗门不存在');
 
+    const isMember = characterId ? !!(await SectMember.findOne({ sectId: sect._id, characterId })) : false;
+
     const members = await SectMember.find({ sectId: sect._id }).sort({ role: 1, contribution: -1 }).lean();
     const characterIds = members.map(m => m.characterId);
     const characters = await Character.find({ _id: { $in: characterIds } }).select('name realm realmLevel lastOnlineAt totalPower').lean();
     const charMap = new Map(characters.map(c => [c._id.toString(), c]));
+    const myCharId = characterId?.toString();
 
     const membersWithInfo = members.map(m => {
       const ch = charMap.get(m.characterId.toString());
-      return {
-        characterId: m.characterId,
+      const isSelf = myCharId && m.characterId.toString() === myCharId;
+      const base: any = {
         role: m.role,
-        contribution: m.contribution,
-        weekContribution: m.weekContribution,
-        joinedAt: m.joinedAt,
-        lastActiveAt: m.lastActiveAt,
         name: ch?.name || '未知',
         realm: ch ? `${ch.realm}${ch.realmLevel}重` : '',
-        totalPower: ch?.totalPower || 0,
-        isOnline: ch ? (Date.now() - new Date(ch.lastOnlineAt).getTime() < 300000) : false,
-        offlineDays: ch ? Math.floor((Date.now() - new Date(ch.lastOnlineAt).getTime()) / 86400000) : 0,
       };
+      if (isSelf) {
+        base.contribution = m.contribution;
+        base.weekContribution = m.weekContribution;
+        base.joinedAt = m.joinedAt;
+      }
+      if (isMember) {
+        base.contribution = m.contribution;
+        base.weekContribution = m.weekContribution;
+        base.joinedAt = m.joinedAt;
+        base.totalPower = ch?.totalPower || 0;
+        base.isOnline = ch ? (Date.now() - new Date(ch.lastOnlineAt).getTime() < 300000) : false;
+        base.offlineDays = ch ? Math.floor((Date.now() - new Date(ch.lastOnlineAt).getTime()) / 86400000) : 0;
+      }
+      return base;
     });
 
-    const recentLogs = await SectLog.find({ sectId: sect._id }).sort({ createdAt: -1 }).limit(20).lean();
+    // 公众可见的宗门信息
+    const publicSect = {
+      _id: sect._id,
+      name: sect.name,
+      level: sect.level,
+      joinMode: sect.joinMode,
+      declaration: sect.declaration,
+      leaderId: sect.leaderId,
+      maxMembers: sect.maxMembers,
+      facilities: sect.facilities,
+      workshop: sect.workshop,
+      prestige: sect.prestige,
+      createdAt: sect.createdAt,
+    };
 
-    return { sect, members: membersWithInfo, recentLogs };
+    const result: any = { sect: publicSect, members: membersWithInfo };
+
+    if (isMember) {
+      result.sect.exp = sect.exp;
+      result.sect.spiritStones = sect.spiritStones;
+      const recentLogs = await SectLog.find({ sectId: sect._id }).sort({ createdAt: -1 }).limit(20).lean();
+      result.recentLogs = recentLogs;
+    }
+
+    return result;
   }
 
   // ─── 申请加入 ─────────────────────────────────────
@@ -256,6 +302,8 @@ class SectService {
       return { autoApproved: true, sect: { name: sect.name, _id: sect._id } };
     } else {
       await Sect.findByIdAndUpdate(sect._id, { $addToSet: { pendingApplications: characterId } });
+      // Socket 通知长老/宗主有新的入宗申请
+      this.notifySectMembers(sect._id, { minRole: 'elder' });
       return { autoApproved: false };
     }
   }
@@ -283,6 +331,9 @@ class SectService {
     } catch (e) {
       console.error('[Achievement] Failed to update sect join:', e);
     }
+
+    // Socket 通知现有成员
+    this.notifySectMembers(sect._id, { excludeCharacterId: characterId });
   }
 
   // ─── 审批入宗 ─────────────────────────────────────
@@ -523,7 +574,7 @@ class SectService {
 
     const currentLevel = sect.facilities[facility as keyof typeof sect.facilities] as number;
     if (currentLevel >= 10) throw new AppError(9003, '设施已达最大等级');
-    if (currentLevel > sect.level) throw new AppError(9005, '宗门等级不足，无法继续升级设施');
+    if (currentLevel >= sect.level) throw new AppError(9005, '宗门等级不足，无法继续升级设施');
 
     const cost = currentLevel * 5000 + 5000;
     if (sect.spiritStones < cost) throw new AppError(9005, `需要 ${cost} 灵石`);
@@ -882,6 +933,42 @@ class SectService {
     return sect.facilities.spiritualVein * 0.1;
   }
 
+  // ─── Socket 通知宗门成员 ──────────────────────────
+  private async notifySectMembers(sectId: mongoose.Types.ObjectId, options?: { excludeCharacterId?: mongoose.Types.ObjectId; minRole?: 'elder' | 'elite' | 'member' }) {
+    try {
+      const filter: any = { sectId };
+      if (options?.excludeCharacterId) filter.characterId = { $ne: options.excludeCharacterId };
+      if (options?.minRole && options.minRole !== 'member') {
+        const roleOrder = ['member', 'elite', 'elder', 'leader'];
+        const minIdx = roleOrder.indexOf(options.minRole);
+        filter.role = { $in: roleOrder.slice(minIdx) };
+      }
+
+      const members = await SectMember.find(filter).select('characterId').lean();
+      if (members.length === 0) return;
+
+      const characters = await Character.find({
+        _id: { $in: members.map(m => m.characterId) }
+      }).select('userId').lean();
+
+      const redis = getRedis();
+      const io = getIO();
+      const seen = new Set<string>();
+
+      for (const char of characters) {
+        const uid = char.userId.toString();
+        if (seen.has(uid)) continue;
+        seen.add(uid);
+        const socketIds = await redis.smembers(`user:${uid}:sockets`);
+        for (const sid of socketIds) {
+          io.to(sid).emit('notification:update', { type: 'sect', count: 1 });
+        }
+      }
+    } catch (e) {
+      console.error('[Sect] Failed to notify members:', e);
+    }
+  }
+
   // ─── 获取玩家宗门信息（轻量，用于前端判断）────────────
   async getMySect(characterId: mongoose.Types.ObjectId) {
     const member = await SectMember.findOne({ characterId });
@@ -889,8 +976,16 @@ class SectService {
     const sect = await Sect.findById(member.sectId).lean();
     if (!sect) return { inSect: false };
 
+    // 长老/宗主可见待审批数量
+    let pendingCount = 0;
+    const roleOrder = ['member', 'elite', 'elder', 'leader'];
+    if (roleOrder.indexOf(member.role) >= roleOrder.indexOf('elder')) {
+      pendingCount = sect.pendingApplications?.length || 0;
+    }
+
     return {
       inSect: true,
+      pendingCount,
       sect: {
         _id: sect._id,
         name: sect.name,

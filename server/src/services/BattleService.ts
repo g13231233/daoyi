@@ -23,23 +23,31 @@ export class BattleService {
     const character = await Character.findById(characterId);
     if (!character) throw new Error('Character not found');
 
-    // Check heaven token BEFORE stamina deduction to prevent token rollback issue
+    // Build atomically deduct query: stamina always, heaven token if 仙界 map
+    const updateInc: Record<string, number> = { stamina: -5 };
+    const extraQueryFilter: Record<string, any> = {};
     if (mapConfig.type === '仙界') {
-      if (!character.heavenTokens || character.heavenTokens < 1) {
-        throw new Error('仙界令牌不足，挑战仙界地图需要1个仙界令牌');
-      }
+      updateInc.heavenTokens = -1;
+      extraQueryFilter.heavenTokens = { $gte: 1 };
     }
 
-    // Atomically deduct stamina at battle start to prevent race conditions
+    // Atomically deduct stamina (and heaven token for 仙界) at battle start to prevent race conditions
     const updatedChar = await Character.findOneAndUpdate(
-      { _id: characterId, stamina: { $gte: 5 } },
-      { $inc: { stamina: -5 }, isInBattle: true },
+      { _id: characterId, stamina: { $gte: 5 }, ...extraQueryFilter },
+      { $inc: updateInc, isInBattle: true },
       { new: true }
     );
     if (!updatedChar) {
+      if (mapConfig.type === '仙界') {
+        // Check which condition failed for a better error message
+        const freshChar = await Character.findById(characterId).select('stamina heavenTokens');
+        if (!freshChar || freshChar.stamina < 5) throw new Error('体力不足，需要5点体力');
+        throw new Error('仙界令牌不足，挑战仙界地图需要1个仙界令牌');
+      }
       throw new Error('体力不足，需要5点体力');
     }
     character.stamina = updatedChar.stamina;
+    character.heavenTokens = updatedChar.heavenTokens;
 
     const attrs = await attributeService.getEffectiveAttributes(characterId);
     const passiveEffects = await attributeService.getPassiveEffects(characterId);
@@ -137,6 +145,9 @@ export class BattleService {
     const character = await Character.findById(characterId);
     if (!character) throw new Error('Character not found');
 
+    // 安全限制：额外经验倍率上限 500%（由技能提供，客户端不可伪造）
+    extraExpPct = Math.min(5, Math.max(0, extraExpPct));
+
     if (!victory) {
       const defeatAttrs = await attributeService.getEffectiveAttributes(characterId);
       character.maxHp = defeatAttrs.maxHp;
@@ -150,10 +161,7 @@ export class BattleService {
     const mapConfig = MAP_CONFIG.find(m => m.id === mapId);
     if (!mapConfig) throw new Error('Map not found');
 
-    // Stamina already deducted atomically at battle start (initBattle)
-    if (mapConfig?.type === '仙界' && character.heavenTokens > 0) {
-      character.heavenTokens -= 1;
-    }
+    // Stamina & heaven tokens already deducted atomically at battle start (initBattle)
 
     // Get character fortune for drop rate bonus
     const effectiveAttrs = await attributeService.getEffectiveAttributes(characterId);

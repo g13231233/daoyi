@@ -29,6 +29,7 @@ server/src/          Express 后端
   jobs/              Cron 定时任务（含 autoBreakthrough 每2分钟扫描年卡用户）
   types/game.ts      游戏核心常量（境界、品质、地图、怪物、技能、丹药、套装）
   data/titles.ts     称号配置
+  utils/lock.ts      分布式锁工具（withLock，基于 Redis SET NX）
 modules/             功能文档（40+ 篇，做功能前先查阅）
 ```
 
@@ -168,7 +169,7 @@ docker-compose up -d              # MongoDB 7 + Redis 7 + Server + Nginx
 | 运营 | [GM管理后台模块](modules/GM管理后台模块.md)、[兑换码模块](modules/兑换码模块.md)、[在线玩家模块](modules/在线玩家模块.md) |
 | 技术 | [前端架构文档](modules/前端架构文档.md)、[后端架构文档](modules/后端架构文档.md)、[数据库设计文档](modules/数据库设计文档.md)、[通信协议文档](modules/通信协议文档.md)、[部署架构文档](modules/部署架构文档.md)、[技术栈文档](modules/技术栈文档.md)、[全局UI_UX设计](modules/全局UI_UX设计.md) |
 | 历史/参考 | [称号系统策划文档](modules/称号系统策划文档.md)、[宗门玩法策划文档](modules/宗门玩法策划文档.md)、[地图和怪物数据文档](modules/地图和怪物数据文档.md)（均为策划草案，以代码实现为准） |
-| 运维 | [游戏问题修复文档](modules/游戏问题修复文档.md)（Bug 修复追踪） |
+| 运维 | [游戏问题修复文档](modules/游戏问题修复文档.md)（Bug 修复追踪）、[安全加固记录](modules/安全加固记录.md)（安全漏洞修复） |
 | 速查 | [速查表汇总](modules/速查表汇总.md) |
 
 ## 错误码范围
@@ -177,7 +178,7 @@ docker-compose up -d              # MongoDB 7 + Redis 7 + Server + Nginx
 
 | 范围 | 系统 | 说明 |
 |---|---|---|
-| 1001-1006 | 认证/参数 | 用户名已存在、密码错误、账号锁定、参数校验失败等 |
+| 1001-1007 | 认证/参数/限流 | 用户名已存在、密码错误、账号锁定、参数校验失败、IP 注册上限、操作过于频繁 |
 | 2001-2004 | 角色 | 角色名已存在、角色不存在等 |
 | 3001-3010 | 修炼/突破 | 经验不足、突破丹不足、冷却中、修炼冲突、战斗中无法修炼等 |
 | 4001-4006 | 功法/宗门/装备强化 | 功法不存在、槽已满、贡献不足、冷却中、强化已达上限、灵铁不足 |
@@ -249,33 +250,48 @@ docker-compose up -d              # MongoDB 7 + Redis 7 + Server + Nginx
 | 导航项 | `client/src/utils/constants.ts`（NAV_ITEMS） |
 | 服务器游戏常量 | `server/src/config/index.ts` |
 
-## 部署（已过期 — 服务器已到期）
-
-> ⚠️ 原生产服务器 `8.160.167.128`（daoyidle.com）已到期，以下信息仅作参考，待新服务器到位后更新。
+## 部署
 
 | 项目 | 信息 |
 |---|---|
-| 原生产服务器 | `8.160.167.128`（已过期） |
+| 服务器 | `47.120.9.77`（阿里云） |
 | SSH 密钥 | `~/.ssh/daoyi_deploy`（位于本地开发机） |
 | 登录用户 | `root` |
 | 项目路径 | `/opt/daoyi/` |
 | 部署方式 | Docker Compose（`/opt/daoyi/docker-compose.yml`） |
-| Nginx 静态文件 | 本地 `client/dist/` → SCP → 服务器 `/opt/daoyi/client/dist/`（Nginx bind mount 自动生效） |
-| 前端部署命令 | `cd client && npm run build && scp -i ~/.ssh/daoyi_deploy -r client/dist/index.html root@8.160.167.128:/opt/daoyi/client/dist/ && scp -i ~/.ssh/daoyi_deploy -r client/dist/assets/ root@8.160.167.128:/opt/daoyi/client/dist/` |
-| 后端部署命令 | `cd server && npm run build && scp -i ~/.ssh/daoyi_deploy -r server/src server/package.json server/package-lock.json server/tsconfig.json root@8.160.167.128:/opt/daoyi/server/ && ssh -i ~/.ssh/daoyi_deploy root@8.160.167.128 "cd /opt/daoyi && docker compose build server && docker compose up -d server"` |
+| 访问地址 | `http://47.120.9.77`（纯 HTTP） |
+| JWT 密钥 | 环境变量 `JWT_SECRET`，通过 `/opt/daoyi/.env` 注入 |
+| Nginx 静态文件 | Nginx bind mount `./client/dist` → `/usr/share/nginx/html` |
 | 容器 | daoyi-server-1 / daoyi-nginx-1 / daoyi-redis-1 / daoyi-mongodb-1 |
 
-## 部署前检查清单（已过期）
+### 部署命令
 
-> ⚠️ 以下检查项对应原生产服务器，待新服务器到位后重新整理。
+```bash
+# 构建前端
+cd client && npm run build
+
+# 打包上传部署（含 server 源码、nginx.conf、docker-compose.yml、client/dist）
+tar -czf /tmp/daoyi-deploy.tar.gz \
+  --exclude='server/node_modules' --exclude='server/dist' \
+  client/dist/ nginx.conf docker-compose.yml server/
+
+scp -i ~/.ssh/daoyi_deploy /tmp/daoyi-deploy.tar.gz root@47.120.9.77:/opt/
+
+ssh -i ~/.ssh/daoyi_deploy root@47.120.9.77 "
+  cd /opt
+  tar -xzf daoyi-deploy.tar.gz -C daoyi
+  rm -f daoyi-deploy.tar.gz
+  cd daoyi
+  docker compose up -d --build
+"
+```
+
+## 部署前检查清单
 
 - [ ] **前端构建** — `cd client && npm run build` 无报错
 - [ ] **后端类型检查** — `cd server && npx tsc --noEmit` 无报错
 - [ ] **文件大小写** — 新增的文件名没有大小写混用（Windows 不敏感但 Linux 敏感）
-- [ ] **环境变量** — `.env.production` 里的 API 地址指向生产域名（非 localhost）
 - [ ] **依赖锁定** — 新增依赖已 `npm install --save`，`package-lock.json` 已提交
-- [ ] **Docker 一致性** — 本地用 `docker compose up` 跑一遍验证，不跳过容器
-- [ ] **安全组** — 服务器开放了 80（HTTP）、443（HTTPS）、3003（后端 API）
+- [ ] **安全组** — 服务器开放了 80（HTTP）
 - [ ] **服务器时间** — `timedatectl` 检查时区正确（UTC+8）
 - [ ] **部署后先看日志** — `docker compose logs -f`（不是先点页面）
-- [ ] **CI 流水线**（若有）— 确认 Git Actions / 其他 CI 步骤全部通过

@@ -33,7 +33,7 @@ export function teamHandler(io: SocketIOServer, socket: Socket) {
         });
       }
     } catch (error: any) {
-      socket.emit('error', { code: 8000, message: error.message });
+      socket.emit('error', { code: 8000, message: '操作失败' });
     }
   });
 

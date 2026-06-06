@@ -242,12 +242,7 @@ function startDaoYiBattleLoop() {
   const loop = async () => {
     if (!daoYiBattleActive.value || !daoYiPlayer.value || !daoYiDefender.value) return
     try {
-      const r: any = await daoYiBattleTick(
-        daoYiPlayer.value,
-        [daoYiDefender.value],
-        daoYiSkills.value,
-        daoYiPendingSkill.value,
-      )
+      const r: any = await daoYiBattleTick(daoYiPendingSkill.value)
       if (r.code === 0 && r.data) {
         daoYiPendingSkill.value = undefined
         daoYiPlayer.value = r.data.player
@@ -257,7 +252,7 @@ function startDaoYiBattleLoop() {
         // Process float numbers
         processDaoYiDamageNumbers(r.data.damageNumbers)
         if (r.data.finished) {
-          await handleDaoYiBattleFinish(r.data.victory)
+          await handleDaoYiBattleFinish()
           return
         }
       }
@@ -362,11 +357,12 @@ function daoYiPlayerFloatsFn() {
 
 const daoYiPlayerName = computed(() => characterStore.character?.name || '道友')
 
-async function handleDaoYiBattleFinish(victory: boolean) {
+async function handleDaoYiBattleFinish() {
   stopDaoYiBattleLoop()
   try {
-    const r: any = await daoYiFinishBattle(victory)
+    const r: any = await daoYiFinishBattle()
     if (r.code === 0 && r.data) {
+      const victory = r.data.victory
       daoYiBattleResult.value = r.data
       // Update character store
       if (r.data.expGained) {

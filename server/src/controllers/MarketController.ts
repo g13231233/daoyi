@@ -1,6 +1,13 @@
 import { Request, Response, NextFunction } from 'express';
+import mongoose from 'mongoose';
 import { marketService } from '../services';
 import { requireCharacter } from '../utils';
+import { AppError } from '../middleware';
+
+/** 校验是否为有效 MongoDB ObjectId 字符串 */
+function isValidObjectId(id: any): id is string {
+  return typeof id === 'string' && /^[a-fA-F0-9]{24}$/.test(id);
+}
 
 export class MarketController {
   async listItem(req: Request, res: Response, next: NextFunction) {
@@ -18,6 +25,7 @@ export class MarketController {
     try {
       const characterId = (await requireCharacter(req.user!.userId))._id;
       const { listingId } = req.body;
+      if (!isValidObjectId(listingId)) throw new AppError(1005, '参数错误：无效的 listingId');
       const result = await marketService.cancelListing(characterId, listingId);
       res.json({ code: 0, message: '下架成功', data: result });
     } catch (error) {
@@ -29,6 +37,7 @@ export class MarketController {
     try {
       const characterId = (await requireCharacter(req.user!.userId))._id;
       const { listingId, quantity } = req.body;
+      if (!isValidObjectId(listingId)) throw new AppError(1005, '参数错误：无效的 listingId');
       const result = await marketService.buyItem(characterId, listingId, quantity);
       res.json({ code: 0, message: '购买成功', data: result });
     } catch (error) {

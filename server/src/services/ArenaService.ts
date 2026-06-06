@@ -44,7 +44,6 @@ export class ArenaService {
 
     return rankings.map(r => ({
       rank: r.rank,
-      characterId: r.characterId?._id?.toString(),
       name: (r.characterId as any)?.name || '空位',
       realm: (r.characterId as any)?.realm || '-',
       realmLevel: (r.characterId as any)?.realmLevel || 0,
@@ -101,7 +100,7 @@ export class ArenaService {
     const target = await ArenaRanking.findOne({ rank: targetRank });
     if (!target || !target.characterId) throw new AppError(6002, '目标位置无人占领');
 
-    // Check 挑战书
+    // Check & consume 挑战书 (consumed on start, whether win or lose — same as DaoYi pattern)
     const challengerChar = await Character.findById(characterId);
     if (!challengerChar) throw new AppError(2004, '角色不存在');
 
@@ -109,6 +108,13 @@ export class ArenaService {
     if (challengeBookQty < 1) {
       throw new AppError(6009, '需要挑战书才能挑战');
     }
+    if (challengeBookQty <= 1) {
+      challengerChar.pillInventory!.delete('挑战书');
+    } else {
+      challengerChar.pillInventory!.set('挑战书', challengeBookQty - 1);
+    }
+    challengerChar.markModified('pillInventory');
+    await challengerChar.save();
 
     // ---- Build challenger state ----
     const challengerAttrs = await attributeService.getEffectiveAttributes(characterId);
@@ -342,16 +348,6 @@ export class ArenaService {
     if (!target) throw new AppError(6002, '目标位置不存在');
 
     if (victory) {
-      // Consume 挑战书 on win
-      const currentQty = challengerChar.pillInventory?.get('挑战书') || 0;
-      if (currentQty <= 1) {
-        challengerChar.pillInventory!.delete('挑战书');
-      } else {
-        challengerChar.pillInventory!.set('挑战书', currentQty - 1);
-      }
-      challengerChar.markModified('pillInventory');
-      await challengerChar.save();
-
       // 宗门每周任务#1：斩仙试炼（追踪胜利场次）
       if (challengerChar.sectId) {
         sectService.updateMissionProgress(challengerChar._id, 'weekly', 1, 1).catch(() => {});

@@ -7,6 +7,16 @@ const WORLD_COOLDOWN_MS = 2000; // 2 seconds cooldown for world channel
 // Track last message timestamp per socket for world channel cooldown
 const lastWorldMessageTime = new Map<string, number>();
 
+/** HTML-escape a string to prevent XSS */
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function getChannelHistoryKey(channel: string): string {
   return `chat:${channel}`;
 }
@@ -56,7 +66,8 @@ export function chatHandler(io: SocketIOServer, socket: Socket) {
       const now = Date.now();
       const lastTime = lastWorldMessageTime.get(socket.id) || 0;
       if (now - lastTime < WORLD_COOLDOWN_MS) {
-        return; // Silently ignore messages sent within cooldown
+        socket.emit('chat:cooldown', { message: '发送过快，请稍后再试', cooldownMs: WORLD_COOLDOWN_MS });
+        return;
       }
       lastWorldMessageTime.set(socket.id, now);
     }
@@ -71,10 +82,9 @@ export function chatHandler(io: SocketIOServer, socket: Socket) {
     const chatMessage = {
       channel,
       from: characterName,
-      characterId,
       activeTitle,
       activeTitleName,
-      content: data.message,
+      content: escapeHtml(data.message),
       time: new Date().toISOString(),
     };
 
@@ -104,8 +114,7 @@ export function chatHandler(io: SocketIOServer, socket: Socket) {
     const chatMessage = {
       channel: 'battle',
       from: characterName,
-      characterId,
-      content: data.message,
+      content: escapeHtml(data.message),
       time: new Date().toISOString(),
     };
 

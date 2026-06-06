@@ -1,6 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
 import { towerService } from '../services/TowerService';
-import { processTick, useSkill } from '../services/BattleShared';
 import { requireCharacter } from '../utils';
 
 export class TowerController {
@@ -29,6 +28,10 @@ export class TowerController {
     try {
       const characterId = (await requireCharacter(req.user!.userId))._id;
       const { floor } = req.body;
+      // 楼层参数校验：正整数且≥1
+      if (!Number.isInteger(floor) || floor < 1) {
+        return res.status(400).json({ code: 1005, message: '无效的楼层参数', data: null });
+      }
       const data = await towerService.startFloor(characterId, floor);
       res.json({ code: 0, message: '挑战开始', data });
     } catch (error) {
@@ -38,11 +41,12 @@ export class TowerController {
 
   async tick(req: Request, res: Response, next: NextFunction) {
     try {
-      const { player, monsters, skills, skillIndex } = req.body;
-      if (!player || !monsters) {
-        return res.status(400).json({ code: 1005, message: '缺少战斗状态', data: null });
+      const characterId = (await requireCharacter(req.user!.userId))._id.toString();
+      const { skillIndex } = req.body;
+      const result = towerService.processTickFromSession(characterId, skillIndex);
+      if (!result) {
+        return res.status(400).json({ code: 1005, message: '战斗状态已过期，请重新挑战', data: null });
       }
-      const result = processTick(player, monsters, skills || [], skillIndex);
       res.json({ code: 0, message: '成功', data: result });
     } catch (error) {
       next(error);
@@ -51,8 +55,9 @@ export class TowerController {
 
   async useSkill(req: Request, res: Response, next: NextFunction) {
     try {
-      const { skillIndex, player, monsters, skills } = req.body;
-      const result = useSkill(skillIndex, player, monsters, skills);
+      const characterId = (await requireCharacter(req.user!.userId))._id.toString();
+      const { skillIndex } = req.body;
+      const result = towerService.useSkillFromSession(characterId, skillIndex);
       if (!result) {
         return res.json({ code: 4005, message: '技能冷却中或无效', data: null });
       }
@@ -65,9 +70,13 @@ export class TowerController {
   async finish(req: Request, res: Response, next: NextFunction) {
     try {
       const characterId = (await requireCharacter(req.user!.userId))._id;
-      const { floor, victory } = req.body;
-      const result = await towerService.finishFloor(characterId, floor, victory);
-      res.json({ code: 0, message: victory ? '挑战成功' : '挑战失败', data: result });
+      const { floor } = req.body;
+      if (!Number.isInteger(floor) || floor < 1) {
+        return res.status(400).json({ code: 1005, message: '无效的楼层参数', data: null });
+      }
+      // 不再信任客户端传来的 victory，由服务端根据存储的战斗状态判断
+      const result = await towerService.finishFromServer(characterId, floor);
+      res.json({ code: 0, message: result.victory ? '挑战成功' : '挑战失败', data: result });
     } catch (error) {
       next(error);
     }

@@ -248,8 +248,8 @@ async function startFloor() {
 
 async function tickLoop() {
   if (!battleActive.value || !player.value) return
-  if (player.value.hp <= 0) return endFloor(false)
-  if (aliveMonsters.value.length === 0) return endFloor(true)
+  if (player.value.hp <= 0) return endFloor()
+  if (aliveMonsters.value.length === 0) return endFloor()
 
   try {
     let skillIdx = pendingSkillIndex.value
@@ -261,7 +261,7 @@ async function tickLoop() {
       if (ready >= 0) skillIdx = ready
     }
 
-    const r: any = await towerTick(player.value, monsters.value, skills.value, skillIdx)
+    const r: any = await towerTick(skillIdx)
     if (r.code !== 0) return
     const tick = r.data
     player.value = tick.player
@@ -279,7 +279,7 @@ async function tickLoop() {
     }
 
     if (tick.finished) {
-      return endFloor(tick.victory)
+      return endFloor()
     }
 
     const speed = player.value?.speed || 1
@@ -290,14 +290,14 @@ async function tickLoop() {
   }
 }
 
-async function endFloor(victory: boolean) {
+async function endFloor() {
   battleActive.value = false
   if (_timer) { clearTimeout(_timer); _timer = null }
   try {
-    const r: any = await finishTowerFloor(floor.value, victory)
+    const r: any = await finishTowerFloor(floor.value)
     if (r.code === 0) {
-      battleResult.value = { victory, ...r.data }
-      if (victory) {
+      battleResult.value = r.data
+      if (r.data.victory) {
         floor.value = r.data.nextFloor || floor.value + 1
         startNextCountdown()
       }

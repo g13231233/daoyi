@@ -15,7 +15,7 @@ export class LeaderboardService {
     const realmOrder = ['练气', '筑基', '金丹', '元婴', '化神', '炼虚', '合体', '大乘', '渡劫', '仙尊', '圣尊', '道尊'];
     const all = await Character.find(
       {},
-      '_id name realm realmLevel spiritStones exp activeTitle nameEffect',
+      '_id name realm realmLevel exp activeTitle nameEffect',
     ).lean();
 
     const ranked = all
@@ -24,7 +24,6 @@ export class LeaderboardService {
         name: c.name,
         realm: c.realm,
         realmLevel: c.realmLevel,
-        spiritStones: c.spiritStones,
         exp: c.exp,
         activeTitle: c.activeTitle,
         nameEffect: (c as any).nameEffect || '',
@@ -39,7 +38,6 @@ export class LeaderboardService {
       name: c.name,
       realm: c.realm,
       realmLevel: c.realmLevel,
-      spiritStones: c.spiritStones,
       activeTitle: c.activeTitle || null,
       activeTitleName: c.activeTitle ? (TITLE_CONFIG_MAP[c.activeTitle]?.name || c.activeTitle) : null,
       activeTitleColor: this.getTitleColor(c.activeTitle),
@@ -62,7 +60,6 @@ export class LeaderboardService {
       name: c.name,
       realm: c.realm,
       realmLevel: c.realmLevel,
-      spiritStones: c.spiritStones,
       activeTitle: c.activeTitle || null,
       activeTitleName: c.activeTitle ? (TITLE_CONFIG_MAP[c.activeTitle]?.name || c.activeTitle) : null,
       activeTitleColor: this.getTitleColor(c.activeTitle),

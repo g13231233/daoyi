@@ -14,16 +14,7 @@ async function main() {
     await connectDatabase();
     console.log('[Server] MongoDB connected.');
 
-    // Warn if JWT_SECRET is using default value in production
-    if (!process.env.JWT_SECRET) {
-      if (config.nodeEnv === 'production') {
-        console.warn('[Server] WARNING: JWT_SECRET not set! Using insecure default. Set JWT_SECRET environment variable.');
-      } else {
-        console.log('[Server] Using default JWT_SECRET for development. Set JWT_SECRET for production.');
-      }
-    }
-
-    // Reset orphaned teams stuck in 'fighting' status from last server shutdown
+// Reset orphaned teams stuck in 'fighting' status from last server shutdown
     const stuckTeams = await TeamRoom.updateMany(
       { status: 'fighting' },
       { $set: { status: 'recruiting' } }

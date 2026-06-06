@@ -16,11 +16,19 @@ export class AuthService {
     return counter.seq;
   }
 
-  async register(username: string, password: string, contact: string = '') {
+  async register(username: string, password: string, contact: string = '', registerIp: string = '') {
     // Check if username exists
     const existingUser = await User.findOne({ username: username.toLowerCase() });
     if (existingUser) {
-      throw new AppError(1001, '用户名已存在');
+      throw new AppError(1001, '注册失败');
+    }
+
+    // Check IP registration limit (max 5 accounts per IP)
+    if (registerIp) {
+      const ipCount = await User.countDocuments({ registerIp });
+      if (ipCount >= 5) {
+        throw new AppError(1007, '注册失败');
+      }
     }
 
     // Create user
@@ -31,6 +39,7 @@ export class AuthService {
       password: hashedPassword,
       uid,
       contact,
+      registerIp,
       tokenVersion: 0,
     });
     await user.save();

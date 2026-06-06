@@ -2,6 +2,7 @@
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUiStore } from '../stores/ui'
+import { useNotificationStore } from '../stores/notification'
 import {
   getMySect, getSectInfo, getPendingApps,
   approveJoin, appointRole, kickMember,
@@ -26,6 +27,7 @@ const showTransferModal = ref(false)
 const transferTarget = ref('')
 
 onMounted(async () => {
+  useNotificationStore().setCount('sect', 0)
   await loadData()
 })
 

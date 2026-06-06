@@ -601,7 +601,7 @@ export class DaoYiService {
         expGained: loserExp,
         stonesGained: loserStones,
         arenaPoints: 1,
-        message: '挑战失败，你被击落擂台！',
+        message: '挑战失败，未能登上擂台！',
       };
     }
   }

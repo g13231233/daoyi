@@ -61,18 +61,25 @@ export class CharacterController {
 
       const attrs = await attributeService.getEffectiveAttributes(character._id);
 
-      // Full equipment data (use Mongoose docs so toJSON virtuals include itemName)
+      // Public equipment data — strip internal IDs, only expose display fields
       const equipmentDocs = await Equipment.find({ characterId: character._id, isEquipped: true });
-      const equipment = equipmentDocs.map(doc => doc.toJSON());
+      const equipment = equipmentDocs.map(doc => ({
+        itemName: (doc as any).itemName,
+        slotName: doc.slotName,
+        quality: doc.quality,
+        setName: doc.setName,
+        baseAttr: doc.baseAttr,
+        enhanceLevel: doc.enhanceLevel,
+        enchant: doc.enchant || null,
+      }));
 
-      // Full skill data with descriptions
+      // Public skill data — strip internal _id
       let skills: any[] = [];
       if (character.equippedSkills && character.equippedSkills.length > 0) {
         const skillDocs = await Skill.find({ _id: { $in: character.equippedSkills } }).lean();
         skills = skillDocs.map((s: any) => {
           const config = ALL_SKILLS[s.skillName as keyof typeof ALL_SKILLS];
           return {
-            _id: s._id,
             skillName: s.skillName,
             rarity: s.rarity,
             description: config
@@ -113,7 +120,6 @@ export class CharacterController {
           },
           equipment,
           skills,
-          equippedSkillIds: character.equippedSkills || [],
           pillBuffs: (character.pillBuffs || []).filter((b: any) => b.expiresAt && new Date(b.expiresAt) > new Date()),
         },
       });
@@ -189,7 +195,8 @@ export class CharacterController {
     try {
       const userId = req.user!.userId;
       const result = await characterService.claimOfflineExp(userId);
-      res.json({ code: 0, message: '领取成功', data: result });
+      const hasExp = result.expGain > 0;
+      res.json({ code: 0, message: hasExp ? '领取成功' : '暂无可领取的离线经验', data: result });
     } catch (error) {
       next(error);
     }

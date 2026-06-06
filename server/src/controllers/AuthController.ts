@@ -14,7 +14,7 @@ export class AuthController {
         return res.status(400).json({ code: 1005, message: '密码需要6-20位', data: null });
       }
 
-      const result = await authService.register(username, password, contact);
+      const result = await authService.register(username, password, contact, req.ip);
       res.json({ code: 0, message: '注册成功', data: result });
     } catch (error) {
       next(error);
@@ -27,6 +27,9 @@ export class AuthController {
 
       if (!username || !password) {
         return res.status(400).json({ code: 1005, message: '用户名和密码不能为空', data: null });
+      }
+      if (typeof username !== 'string' || typeof password !== 'string') {
+        return res.status(400).json({ code: 1005, message: '用户名或密码格式无效', data: null });
       }
 
       const result = await authService.login(username, password);

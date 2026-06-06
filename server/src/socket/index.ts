@@ -2,7 +2,8 @@ import { Server as SocketIOServer, Socket } from 'socket.io';
 import { Server as HTTPServer } from 'http';
 import { verifyToken } from '../utils/jwt';
 import { getRedis } from '../config/redis';
-import { Character, User } from '../models';
+import { Character, User, TeamRoom } from '../models';
+import { teamBattleService } from '../services/TeamBattleService';
 import { chatHandler } from './chatHandler';
 import { arenaHandler } from './arenaHandler';
 import { teamHandler } from './teamHandler';
@@ -189,6 +190,47 @@ export function initSocket(httpServer: HTTPServer) {
         const remainingSockets = await redis.scard(`user:${user.userId}:sockets`);
         if (remainingSockets === 0) {
           await redis.srem('online:users', user.userId);
+
+          // 全部连接断开时自动清理队伍
+          try {
+            const characterId = (socket as any).characterId;
+            if (characterId) {
+              const team = await TeamRoom.findOne({
+                members: characterId,
+                status: { $ne: 'finished' },
+              });
+              if (team) {
+                const teamId = team._id.toString();
+                if (team.status === 'fighting') {
+                  console.log(`[Socket] 战斗中掉线，结束队伍战斗 ${teamId}（${user.username}）`);
+                  await teamBattleService.endTeamBattle(teamId, false);
+                } else if (team.leaderId.toString() === characterId) {
+                  console.log(`[Socket] 队长离线，解散队伍 ${teamId}（${user.username}）`);
+                  team.status = 'finished';
+                  team.members = [];
+                  await team.save();
+                  io.to(`team:${teamId}`).emit('team:disbanded', {
+                    teamId,
+                    message: '队长已离线，队伍已解散',
+                  });
+                } else {
+                  console.log(`[Socket] 队员离线，退出队伍 ${teamId}（${user.username}）`);
+                  team.members = team.members.filter(
+                    (m: any) => m.toString() !== characterId
+                  );
+                  await team.save();
+                  io.to(`team:${teamId}`).emit('team:member_left', {
+                    teamId,
+                    characterId,
+                    memberCount: team.members.length,
+                    message: '队员已离线',
+                  });
+                }
+              }
+            }
+          } catch (e) {
+            console.error(`[Socket] 队伍清理失败（${user.username}）:`, e);
+          }
         }
         const newCount = await redis.scard('online:users');
         io.emit('online:count', newCount);

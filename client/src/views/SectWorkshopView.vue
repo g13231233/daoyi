@@ -3,6 +3,7 @@ import { ref, onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useCharacterStore } from '../stores/character'
 import { useUiStore } from '../stores/ui'
+import { useNotificationStore } from '../stores/notification'
 import {
   getMySect,
   getSectWorkshopInfo,
@@ -143,6 +144,7 @@ const enhanceRate = computed(() => {
 })
 
 onMounted(async () => {
+  useNotificationStore().setCount('sect', 0)
   await loadData()
 })
 
