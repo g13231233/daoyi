@@ -3,6 +3,7 @@ import { Character, Mail, Skill, Equipment } from '../models';
 import { AppError } from '../middleware';
 import { notificationService } from './NotificationService';
 import { bagService } from './BagService';
+import { withLock } from '../utils';
 import { ALL_SKILLS, SKILL_ID_MAP, FARM_HERBS, ENCHANT_MATERIAL_MAP } from '../types/game';
 
 const HERB_NAMES = new Set(FARM_HERBS.map(h => h.name));
@@ -63,6 +64,7 @@ export class MailService {
    * Claim attachments from a mail
    */
   async claimMail(characterId: mongoose.Types.ObjectId, mailId: string) {
+    return withLock(`mail-claim:${characterId}:${mailId}`, async () => {
     const mail = await Mail.findOne({
       _id: new mongoose.Types.ObjectId(mailId),
       characterId,
@@ -125,10 +127,12 @@ export class MailService {
         } else {
           const current = character.pillInventory?.get(attachment.name) || 0;
           character.pillInventory!.set(attachment.name, Math.min(current + (attachment.quantity || 1), 9999));
+          character.markModified('pillInventory');
         }
       } else if (attachment.type === 'item') {
         const currentQty = character.pillInventory?.get(attachment.name) || 0;
         character.pillInventory!.set(attachment.name, Math.min(currentQty + (attachment.quantity || 1), 9999));
+        character.markModified('pillInventory');
       } else if (attachment.type === 'skill') {
         const skillNames = Object.keys(ALL_SKILLS);
 
@@ -164,6 +168,7 @@ export class MailService {
       } else if (attachment.type === 'pill') {
         const currentQty = character.pillInventory?.get(attachment.name) || 0;
         character.pillInventory!.set(attachment.name, Math.min(currentQty + (attachment.quantity || 1), 9999));
+        character.markModified('pillInventory');
       }
     }
 
@@ -175,12 +180,13 @@ export class MailService {
     await notificationService.pushMailNotification(characterId);
 
     return { claimed: true, attachments: mail.attachments };
+    });
   }
-
   /**
    * Claim all mail attachments at once
    */
   async claimAllMail(characterId: mongoose.Types.ObjectId) {
+    return withLock(`mail-claim-all:${characterId}`, async () => {
     const mails = await Mail.find({
       characterId,
       isClaimed: false,
@@ -321,6 +327,7 @@ export class MailService {
     await notificationService.pushMailNotification(characterId);
 
     return { claimedCount, obtainedStones: totalStones };
+    });
   }
 
   /**

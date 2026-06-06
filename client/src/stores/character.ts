@@ -88,9 +88,15 @@ export const useCharacterStore = defineStore('character', () => {
     return Math.min(100, (character.value.stamina / character.value.maxStamina) * 100)
   })
 
+  const REALM_CHARS = ['一','二','三','四','五','六','七','八','九']
+
+  function realmLevelChar(level: number): string {
+    return REALM_CHARS[level - 1] || ''
+  }
+
   const realmDisplay = computed(() => {
     if (!character.value) return ''
-    return `${character.value.realm}${['一','二','三','四','五','六','七','八','九'][character.value.realmLevel - 1]}重`
+    return `${character.value.realm}${realmLevelChar(character.value.realmLevel)}重`
   })
 
   async function fetchCharacter() {
@@ -200,6 +206,7 @@ export const useCharacterStore = defineStore('character', () => {
     expPercent,
     staminaPercent,
     realmDisplay,
+    realmLevelChar,
     fetchCharacter,
     startHpPolling,
     stopHpPolling,

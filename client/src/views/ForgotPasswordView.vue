@@ -31,7 +31,7 @@ async function handleReset() {
     await forgotPassword(username.value, contact.value, newPassword.value)
     success.value = true
   } catch (err: any) {
-    error.value = err?.response?.data?.message || '密码修改失败'
+    error.value = err?.message || '密码修改失败'
   } finally {
     loading.value = false
   }

@@ -6,6 +6,7 @@ import { mailService } from './MailService';
 import { questService } from './QuestService';
 import { sectService } from './SectService';
 import { monthlyCardService } from './MonthlyCardService';
+import { withLock } from '../utils';
 
 const TAX_RATE = 0.05; // 5% transaction tax
 const MAX_MARKET_SLOTS = 20;
@@ -36,6 +37,7 @@ export class MarketService {
     quantity: number,
     price: number,
   ) {
+    return withLock(`market-list:${characterId}`, async () => {
     const character = await Character.findById(characterId);
     if (!character) throw new AppError(2004, '角色不存在');
 
@@ -277,6 +279,7 @@ export class MarketService {
       status: 'active',
       createdAt: listing.createdAt,
     };
+    });
   }
 
   /**
@@ -323,6 +326,7 @@ export class MarketService {
    * Buy an item from the market
    */
   async buyItem(buyerId: mongoose.Types.ObjectId, listingId: string, buyQuantity?: number) {
+    return withLock(`market-buy:${listingId}`, async () => {
     const listing = await MarketListing.findOne({ _id: listingId, status: 'active' });
     if (!listing) throw new AppError(9012, '物品已售出或下架');
 
@@ -462,6 +466,7 @@ export class MarketService {
       cost: totalCost,
       tax,
     };
+    });
   }
 
   /**
@@ -474,7 +479,7 @@ export class MarketService {
     sortBy?: string;
     page?: number;
     pageSize?: number;
-  }) {
+  }, characterId?: string) {
     const query: any = { status: 'active' };
 
     if (filters.itemType && filters.itemType !== 'all') {
@@ -534,10 +539,11 @@ export class MarketService {
       MarketListing.countDocuments(query),
     ]);
 
-    // 移除 sellerId 等内部字段，防止泄露卖家 characterId
+    // 添加 isOwn 标记，不泄露 sellerId
+    const charIdStr = characterId?.toString();
     const listings = rawListings.map((l: any) => {
-      const { sellerId, buyerId, ...rest } = l;
-      return rest;
+      const { buyerId, ...rest } = l;
+      return { ...rest, isOwn: charIdStr ? l.sellerId?.toString() === charIdStr : false };
     });
 
     return {
@@ -590,6 +596,7 @@ export class MarketService {
    * Expand market shelf slots
    */
   async expandSlot(characterId: mongoose.Types.ObjectId) {
+    return withLock(`market-expand:${characterId}`, async () => {
     const character = await Character.findById(characterId);
     if (!character) throw new AppError(2004, '角色不存在');
 
@@ -638,6 +645,7 @@ export class MarketService {
       carbonCost,
       jadeCost,
     };
+    });
   }
 }
 

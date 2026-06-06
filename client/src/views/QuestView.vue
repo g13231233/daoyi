@@ -64,12 +64,8 @@ async function handleClaim(questId: string) {
   claiming.value.add(questId)
   try {
     const res = await claimQuest(questId)
-    if (res.code === 0) {
-      ui.showToast('领取成功！', 'success')
-      fetchQuests()
-    } else {
-      ui.showToast(res.message || '领取失败', 'error')
-    }
+    ui.showToast('领取成功！', 'success')
+    fetchQuests()
   } catch (err: any) {
     ui.showToast(err?.message || '领取失败', 'error')
   } finally {

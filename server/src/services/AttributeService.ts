@@ -206,7 +206,7 @@ export class AttributeService {
       critRate: round1(cappedCritRate),
       critDmg: round1(flatCritDmg * (1 + sp.critDmg / 100 + titleCritDmgPct + titleAllPct + pillAllBoost)),
       dodge: round1(cappedDodge),
-      speed: round2(flatSpeed * (1 + titleAllPct + pillAllBoost)), // Title all affects speed, other title effects via speed stat
+      speed: round2(flatSpeed * (1 + sp.speed / 100 + titleAllPct + pillAllBoost)),
       hit: round1(flatHit * totalHitPct * (1 + titleHitPct + titleAllPct + pillAllBoost)),
       fortune: round1(flatFortune * totalFortunePct * (1 + titleFortunePct + titleAllPct + pillAllBoost)),
       lifeSteal: round1(cappedLifeSteal),

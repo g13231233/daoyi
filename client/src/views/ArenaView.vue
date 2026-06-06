@@ -228,6 +228,8 @@ async function battleTickLoop() {
     _battleTimer = setTimeout(battleTickLoop, delay)
   } catch (e) {
     console.error('Arena battle tick error:', e)
+    battleActive.value = false
+    if (_battleTimer) { clearTimeout(_battleTimer); _battleTimer = null }
   }
 }
 
@@ -245,13 +247,8 @@ async function endBattle() {
 
   try {
     const r: any = await arenaFinishBattle(targetRank.value)
-    if (r.code === 0) {
-      battleResult.value = r.data
-      await characterStore.fetchCharacter()
-    } else {
-      ui.showToast(r.message || '结算失败', 'error')
-      battleResult.value = { victory: false, error: true }
-    }
+    battleResult.value = r.data
+    await characterStore.fetchCharacter()
     loadRanking()
   } catch (e: any) {
     ui.showToast(e?.message || '结算失败', 'error')

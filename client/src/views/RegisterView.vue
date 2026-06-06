@@ -21,7 +21,7 @@ async function handleRegister() {
     await auth.register(username.value, password.value, contact.value)
     router.push('/create-character')
   } catch (err: any) {
-    error.value = err?.response?.data?.message || '注册失败'
+    error.value = err?.message || '注册失败'
   } finally { loading.value = false }
 }
 </script>

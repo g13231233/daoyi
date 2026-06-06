@@ -182,8 +182,8 @@ async function loadEquipment() {
   loadingEquip.value = true
   try {
     const res: any = await getEquipment()
-    // Only show unequipped items
-    equipmentList.value = (res.data?.equipment || res.data || []).filter((e: any) => !e.isEquipped)
+    // 显示所有物品（含已装备），前端用 isEquipped 标记区分
+    equipmentList.value = res.data?.equipment || res.data || []
   } catch { /* ignore */ }
   finally { loadingEquip.value = false }
 }

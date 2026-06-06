@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { Character } from '../models/Character';
 import { AppError } from '../middleware/errorHandler';
+import { withLock } from '../utils';
 import {
   SKILL_TREE_BRANCHES,
   SKILL_TREE_MAX_LEVEL,
@@ -74,6 +75,7 @@ export class SkillTreeService {
    * Reset skill tree — consumes 忘尘丹
    */
   async reset(characterId: mongoose.Types.ObjectId) {
+    return withLock(`skill-tree:${characterId}`, async () => {
     const character = await Character.findById(characterId);
     if (!character) throw new AppError(2004, '角色不存在');
 
@@ -86,35 +88,42 @@ export class SkillTreeService {
       throw new AppError(9001, '技能树无已分配点数，无需重置');
     }
 
-    // Check and consume 忘尘丹
-    const pillQty = character.pillInventory?.get(SKILL_TREE_RESET_PILL) || 0;
-    if (pillQty <= 0) {
-      throw new AppError(9002, `需要 ${SKILL_TREE_RESET_PILL} 才能重置技能树`);
-    }
+    // 原子扣减忘尘丹
+    const pillKey = `pillInventory.${SKILL_TREE_RESET_PILL}`;
+    const result = await Character.findOneAndUpdate(
+      { _id: characterId, [pillKey]: { $gte: 1 } },
+      { $inc: { [pillKey]: -1 } },
+      { new: true },
+    );
+    if (!result) throw new AppError(9002, `需要 ${SKILL_TREE_RESET_PILL} 才能重置技能树`);
 
-    if (pillQty <= 1) {
-      character.pillInventory!.delete(SKILL_TREE_RESET_PILL);
-    } else {
-      character.pillInventory!.set(SKILL_TREE_RESET_PILL, pillQty - 1);
+    // 清理零值
+    if (result.pillInventory?.get(SKILL_TREE_RESET_PILL) === 0) {
+      result.pillInventory.delete(SKILL_TREE_RESET_PILL);
+      result.markModified('pillInventory');
+      await result.save();
     }
 
     // Refund all skill points
-    character.skillPoints = (character.skillPoints || 0) + totalAllocated;
+    const skillPointsUpdate = (result.skillPoints || 0) + totalAllocated;
 
-    // Reset all branches
-    character.skillTree!.set('combat', 0);
-    character.skillTree!.set('farm', 0);
-    character.skillTree!.set('alchemy', 0);
-    character.skillTree!.set('cultivation', 0);
-    character.markModified('skillTree');
-    character.markModified('pillInventory');
-    await character.save();
+    // Reset all branches + update skillPoints atomically
+    await Character.findByIdAndUpdate(characterId, {
+      $set: {
+        skillPoints: skillPointsUpdate,
+        'skillTree.combat': 0,
+        'skillTree.farm': 0,
+        'skillTree.alchemy': 0,
+        'skillTree.cultivation': 0,
+      },
+    });
 
     // Recalc combat attributes
     const { attributeService } = await import('./AttributeService');
     await attributeService.recalcSkillBonuses(characterId);
 
     return this.getInfo(characterId);
+    });
   }
 
   /**

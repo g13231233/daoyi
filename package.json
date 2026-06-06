@@ -15,6 +15,7 @@
   "type": "commonjs",
   "dependencies": {
     "@playwright/test": "^1.60.0",
+    "docx": "^9.7.1",
     "playwright": "^1.60.0"
   }
 }

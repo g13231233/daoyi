@@ -3,9 +3,11 @@ import { ref } from 'vue'
 import { useMonthlyCardStore, CARD_TIERS } from '../stores/monthlyCard'
 import { purchaseCard as apiPurchase, getMonthlyCardStatus } from '../services/gameApi'
 import { useCharacterStore } from '../stores/character'
+import { useUiStore } from '../stores/ui'
 
 const store = useMonthlyCardStore()
 const characterStore = useCharacterStore()
+const ui = useUiStore()
 
 const isPurchasing = ref<string | null>(null)
 const jade = ref(0)
@@ -14,22 +16,18 @@ async function handlePurchase(cardType: 'monthly' | 'quarterly' | 'yearly') {
   isPurchasing.value = cardType
   try {
     const res: any = await apiPurchase(cardType)
-    if (res.code === 0) {
-      if (res.data.expiresAt) {
-        store.syncFromServer({
-          cardType: res.data.cardType,
-          isActive: true,
-          remainingDays: res.data.remainingDays,
-          expiresAt: res.data.expiresAt,
-        })
-      }
-      jade.value = res.data.jade ?? 0
-      await characterStore.fetchCharacter()
-    } else {
-      alert(res.message || '购买失败')
+    if (res.data.expiresAt) {
+      store.syncFromServer({
+        cardType: res.data.cardType,
+        isActive: true,
+        remainingDays: res.data.remainingDays,
+        expiresAt: res.data.expiresAt,
+      })
     }
+    jade.value = res.data.jade ?? 0
+    await characterStore.fetchCharacter()
   } catch (e: any) {
-    alert(e?.message || '购买失败，请检查仙玉是否充足')
+    ui.showToast(e?.message || '购买失败，请检查仙玉是否充足', 'error')
   } finally {
     isPurchasing.value = null
   }
@@ -39,9 +37,7 @@ async function handlePurchase(cardType: 'monthly' | 'quarterly' | 'yearly') {
 async function checkStatus() {
   try {
     const res: any = await getMonthlyCardStatus()
-    if (res.code === 0) {
-      store.syncFromServer(res.data)
-    }
+    store.syncFromServer(res.data)
   } catch { /* ignore */ }
   jade.value = characterStore.character?.jade ?? 0
 }

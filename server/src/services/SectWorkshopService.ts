@@ -11,6 +11,7 @@ import { AppError } from '../middleware';
 import { ENCHANT_MATERIALS, ENCHANT_MATERIAL_MAP, SKILL_RARITIES } from '../types/game';
 import { sectService } from './SectService';
 import { questService } from './QuestService';
+import { withLock } from '../utils';
 
 const WORKSHOP_FACILITIES = ['decomposition', 'synthesis', 'enhance', 'enchant'] as const;
 type WorkshopFacility = typeof WORKSHOP_FACILITIES[number];
@@ -125,25 +126,28 @@ class SectWorkshopService {
   // 化灵台 - 分解装备
   // ═══════════════════════════════════════════════════
   async decompose(sectId: mongoose.Types.ObjectId, characterId: mongoose.Types.ObjectId, equipmentIds: string[]) {
+    return withLock(`workshop-decompose:${characterId}`, async () => {
     const { sect, member } = await this.getSectAndMember(sectId, characterId);
     const deconLevel = sect.workshop.decomposition.level;
     const price = sect.workshop.decomposition.price;
 
     if (equipmentIds.length === 0) throw new AppError(1005, '请选择要分解的装备');
 
-    // 扣使用费
-    if (price > 0) {
-      const char = await Character.findById(characterId);
-      if (!char) throw new AppError(2004, '角色不存在');
-      if (char.spiritStones < price) throw new AppError(9016, `灵石不足，使用化灵台需要 ${price} 灵石`);
-      await Character.findByIdAndUpdate(characterId, { $inc: { spiritStones: -price } });
-      await Sect.findByIdAndUpdate(sectId, { $inc: { spiritStones: price } });
-    }
-
-    // 分解装备（过滤已装备、已锁定的）
+    // 先检查装备存在性，再扣费（避免扣费后装备不存在导致灵石损失）
     const objectIds = equipmentIds.map(id => new mongoose.Types.ObjectId(id));
     const items = await Equipment.find({ _id: { $in: objectIds }, characterId, isEquipped: false, locked: { $ne: true } });
     if (items.length === 0) throw new AppError(4001, '装备不存在或已装备');
+
+    // 扣使用费（原子操作，检查余额）
+    if (price > 0) {
+      const deducted = await Character.findOneAndUpdate(
+        { _id: characterId, spiritStones: { $gte: price } },
+        { $inc: { spiritStones: -price } },
+        { new: true },
+      );
+      if (!deducted) throw new AppError(9016, `灵石不足，使用化灵台需要 ${price} 灵石`);
+      await Sect.findByIdAndUpdate(sectId, { $inc: { spiritStones: price } });
+    }
 
     const multiplier = getDecomposeMultiplier(deconLevel);
     let totalIron = 0;
@@ -158,11 +162,8 @@ class SectWorkshopService {
 
     await Equipment.deleteMany({ _id: { $in: items.map(i => i._id) } });
 
-    // 加灵铁到角色
-    const char = await Character.findById(characterId);
-    if (!char) throw new AppError(2004, '角色不存在');
-    char.carbon = Math.min((char.carbon || 0) + totalIron, 9999);
-    await char.save();
+    // 原子加灵铁到角色
+    await Character.findByIdAndUpdate(characterId, { $inc: { carbon: totalIron } });
 
     await this.addLog(sectId, 'decompose', member.characterId.toString(), '',
       `在化灵台分解了 ${items.length} 件装备，获得 ${totalIron} 灵铁`);
@@ -173,26 +174,19 @@ class SectWorkshopService {
       cost: price,
       details: decomposed,
     };
+    });
   }
 
   // ═══════════════════════════════════════════════════
   // 凝宝坛 - 合成功法
   // ═══════════════════════════════════════════════════
   async synthesize(sectId: mongoose.Types.ObjectId, characterId: mongoose.Types.ObjectId, skillIds: string[]) {
+    return withLock(`workshop-synthesize:${characterId}`, async () => {
     const { sect, member } = await this.getSectAndMember(sectId, characterId);
     const synthLevel = sect.workshop.synthesis.level;
     const price = sect.workshop.synthesis.price;
 
     if (skillIds.length !== 5) throw new AppError(1005, '需要5个同稀有度的功法进行合成');
-
-    // 扣使用费
-    if (price > 0) {
-      const char = await Character.findById(characterId);
-      if (!char) throw new AppError(2004, '角色不存在');
-      if (char.spiritStones < price) throw new AppError(9016, `灵石不足，使用凝宝坛需要 ${price} 灵石`);
-      await Character.findByIdAndUpdate(characterId, { $inc: { spiritStones: -price } });
-      await Sect.findByIdAndUpdate(sectId, { $inc: { spiritStones: price } });
-    }
 
     // 验证5个功法（过滤已锁定的）
     const skillObjIds = skillIds.map(id => new mongoose.Types.ObjectId(id));
@@ -223,13 +217,24 @@ class SectWorkshopService {
 
     const targetQuality = INDEX_QUALITY[currentQualityIndex + 1];
 
-    // 消耗5个功法
-    await Skill.deleteMany({ _id: { $in: skills.map(s => s._id) } });
+    // 原子扣使用费（先验证余额再扣费，避免扣费失败后功法已删）
+    if (price > 0) {
+      const deducted = await Character.findOneAndUpdate(
+        { _id: characterId, spiritStones: { $gte: price } },
+        { $inc: { spiritStones: -price } },
+        { new: true },
+      );
+      if (!deducted) throw new AppError(9016, `灵石不足，使用凝宝坛需要 ${price} 灵石`);
+      await Sect.findByIdAndUpdate(sectId, { $inc: { spiritStones: price } });
+    }
 
-    // 计算成功率
+    // 先计算成功与否，再消耗功法（确保无论成功/失败功法都正确处理）
     const successRate = getSynthesisBaseRate() + getSynthesisLevelBonus(synthLevel);
     const roll = Math.random();
     const success = roll < successRate;
+
+    // 消耗5个功法（无论成功失败都消耗）
+    await Skill.deleteMany({ _id: { $in: skills.map(s => s._id) } });
 
     if (success) {
       // 从5个中随机选一个作为目标功法
@@ -265,10 +270,12 @@ class SectWorkshopService {
         cost: price,
       };
     }
+    });
   }
 
   /** 一键合成：对勾选的功法按稀有度分组批量合成 */
   async batchSynthesize(sectId: mongoose.Types.ObjectId, characterId: mongoose.Types.ObjectId, skillIds: string[]) {
+    return withLock(`workshop-synthesize:${characterId}`, async () => {
     const { sect, member } = await this.getSectAndMember(sectId, characterId);
     const synthLevel = sect.workshop.synthesis.level;
     const price = sect.workshop.synthesis.price;
@@ -315,17 +322,21 @@ class SectWorkshopService {
       let failCount = 0;
       const skillNames: string[] = [];
 
+      // 原子预扣总费用（避免循环中逐次扣费产生竞态）
+      if (price > 0) {
+        const totalPrice = price * groups;
+        const deducted = await Character.findOneAndUpdate(
+          { _id: characterId, spiritStones: { $gte: totalPrice } },
+          { $inc: { spiritStones: -totalPrice } },
+          { new: true },
+        );
+        if (!deducted) throw new AppError(9016, `灵石不足，一键合成需要 ${totalPrice} 灵石`);
+        await Sect.findByIdAndUpdate(sectId, { $inc: { spiritStones: totalPrice } });
+        totalCost += totalPrice;
+      }
+
       for (let g = 0; g < groups; g++) {
         const batch = pool.slice(g * 5, (g + 1) * 5);
-
-        // 扣费
-        if (price > 0) {
-          const char = await Character.findById(characterId);
-          if (!char || char.spiritStones < price) break;
-          await Character.findByIdAndUpdate(characterId, { $inc: { spiritStones: -price } });
-          await Sect.findByIdAndUpdate(sectId, { $inc: { spiritStones: price } });
-          totalCost += price;
-        }
 
         // 消耗
         await Skill.deleteMany({ _id: { $in: batch.map(s => s._id) } });
@@ -358,12 +369,14 @@ class SectWorkshopService {
       `在凝宝坛一键合成 ${totalSuccess + totalFail} 次，成功 ${totalSuccess} 次`);
 
     return { results, totalSuccess, totalFail, totalCost };
+    });
   }
 
   // ═══════════════════════════════════════════════════
   // 淬灵鼎 - 强化装备（不掉级）
   // ═══════════════════════════════════════════════════
   async enhance(sectId: mongoose.Types.ObjectId, characterId: mongoose.Types.ObjectId, equipmentId: string) {
+    return withLock(`workshop-enhance:${characterId}:${equipmentId}`, async () => {
     const { sect, member } = await this.getSectAndMember(sectId, characterId);
     const enhanceLevel = sect.workshop.enhance.level;
     const price = sect.workshop.enhance.price;
@@ -373,21 +386,35 @@ class SectWorkshopService {
 
     if (equip.enhanceLevel >= 20) throw new AppError(4001, '装备已达最高强化等级');
 
-    // 扣使用费
-    if (price > 0) {
-      const char = await Character.findById(characterId);
-      if (!char) throw new AppError(2004, '角色不存在');
-      if (char.spiritStones < price) throw new AppError(9016, `灵石不足，使用淬灵鼎需要 ${price} 灵石`);
-      await Character.findByIdAndUpdate(characterId, { $inc: { spiritStones: -price } });
-      await Sect.findByIdAndUpdate(sectId, { $inc: { spiritStones: price } });
-    }
-
     // 消耗灵铁（品质越高消耗越大）
     const costMultiplier = ENHANCE_COST_MULTIPLIERS[equip.quality] || 10;
     const ironCost = (equip.enhanceLevel + 1) * costMultiplier;
-    const char = await Character.findById(characterId);
-    if (!char) throw new AppError(2004, '角色不存在');
-    if ((char.carbon || 0) < ironCost) throw new AppError(4001, `灵铁不足，需要 ${ironCost} 灵铁`);
+
+    // 原子扣使用费 + 灵铁（确保不会先扣费后检查失败导致灵石损失）
+    if (price > 0) {
+      const deducted = await Character.findOneAndUpdate(
+        { _id: characterId, spiritStones: { $gte: price }, carbon: { $gte: ironCost } },
+        { $inc: { spiritStones: -price, carbon: -ironCost } },
+        { new: true },
+      );
+      if (!deducted) {
+        // 细化错误信息
+        const char = await Character.findById(characterId);
+        if (!char) throw new AppError(2004, '角色不存在');
+        if (char.spiritStones < price) throw new AppError(9016, `灵石不足，使用淬灵鼎需要 ${price} 灵石`);
+        if ((char.carbon || 0) < ironCost) throw new AppError(4001, `灵铁不足，需要 ${ironCost} 灵铁`);
+        throw new AppError(4001, '资源不足');
+      }
+      await Sect.findByIdAndUpdate(sectId, { $inc: { spiritStones: price } });
+    } else {
+      // 仅扣灵铁
+      const deducted = await Character.findOneAndUpdate(
+        { _id: characterId, carbon: { $gte: ironCost } },
+        { $inc: { carbon: -ironCost } },
+        { new: true },
+      );
+      if (!deducted) throw new AppError(4001, `灵铁不足，需要 ${ironCost} 灵铁`);
+    }
 
     // 计算成功率：按装备当前强化等级 + 淬灵鼎等级加成
     const successRate = getEnhanceSuccessRate(equip.enhanceLevel, enhanceLevel);
@@ -397,15 +424,12 @@ class SectWorkshopService {
 
     if (success) {
       await Equipment.findByIdAndUpdate(equipmentId, { $inc: { enhanceLevel: 1 } });
-      await Character.findByIdAndUpdate(characterId, { $inc: { carbon: -ironCost } });
       // 宗门每日任务：装备淬炼
       sectService.updateMissionProgress(characterId, 'daily', 5, 1).catch(() => {});
       // 每周任务：强化达人
       questService.reportProgress(characterId.toString(), 'weekly_enhance', 1).catch(() => {});
-    } else {
-      // 失败不掉级，只消耗灵铁
-      await Character.findByIdAndUpdate(characterId, { $inc: { carbon: -ironCost } });
     }
+    // 失败不掉级，灵铁已扣
 
     return {
       success,
@@ -414,6 +438,7 @@ class SectWorkshopService {
       cost: price,
       rate: Math.round(successRate * 100),
     };
+    });
   }
 
   // ═══════════════════════════════════════════════════
@@ -440,8 +465,8 @@ class SectWorkshopService {
 
   /** 附魔操作 */
   async enchant(sectId: mongoose.Types.ObjectId, characterId: mongoose.Types.ObjectId, equipmentId: string, materialName: string) {
+    return withLock(`workshop-enchant:${characterId}:${equipmentId}`, async () => {
     const { sect, member } = await this.getSectAndMember(sectId, characterId);
-    const enchantLevel = sect.workshop.enchant.level;
     const price = sect.workshop.enchant.price;
 
     const materialConfig = ENCHANT_MATERIAL_MAP[materialName];
@@ -450,26 +475,43 @@ class SectWorkshopService {
     const equip = await Equipment.findOne({ _id: equipmentId, characterId });
     if (!equip) throw new AppError(4001, '装备不存在');
 
-    // 扣使用费
+    // 原子扣使用费 + 消耗材料（一个操作完成，防止扣费后材料不足或材料消耗后灵石不足）
     if (price > 0) {
-      const char = await Character.findById(characterId);
-      if (!char) throw new AppError(2004, '角色不存在');
-      if (char.spiritStones < price) throw new AppError(9016, `灵石不足，使用绘符案需要 ${price} 灵石`);
-      await Character.findByIdAndUpdate(characterId, { $inc: { spiritStones: -price } });
+      const deducted = await Character.findOneAndUpdate(
+        { _id: characterId, spiritStones: { $gte: price }, [`materialInventory.${materialName}`]: { $gte: 1 } },
+        { $inc: { spiritStones: -price, [`materialInventory.${materialName}`]: -1 } },
+        { new: true },
+      );
+      if (!deducted) {
+        const char = await Character.findById(characterId);
+        if (!char) throw new AppError(2004, '角色不存在');
+        if (char.spiritStones < price) throw new AppError(9016, `灵石不足，使用绘符案需要 ${price} 灵石`);
+        const qty = char.materialInventory?.get(materialName) || 0;
+        if (qty < 1) throw new AppError(4001, `没有 ${materialName}`);
+        throw new AppError(4001, '资源不足');
+      }
+      // 清理零值材料
+      if ((deducted.materialInventory?.get(materialName) || 0) <= 0) {
+        deducted.materialInventory!.delete(materialName);
+        deducted.markModified('materialInventory');
+        await deducted.save();
+      }
       await Sect.findByIdAndUpdate(sectId, { $inc: { spiritStones: price } });
+    } else {
+      // 仅扣材料（原子操作）
+      const deducted = await Character.findOneAndUpdate(
+        { _id: characterId, [`materialInventory.${materialName}`]: { $gte: 1 } },
+        { $inc: { [`materialInventory.${materialName}`]: -1 } },
+        { new: true },
+      );
+      if (!deducted) throw new AppError(4001, `没有 ${materialName}`);
+      // 清理零值材料
+      if ((deducted.materialInventory?.get(materialName) || 0) <= 0) {
+        deducted.materialInventory!.delete(materialName);
+        deducted.markModified('materialInventory');
+        await deducted.save();
+      }
     }
-
-    // 消耗材料
-    const char = await Character.findById(characterId);
-    if (!char) throw new AppError(2004, '角色不存在');
-    const currentQty = char.materialInventory?.get(materialName) || 0;
-    if (currentQty < 1) throw new AppError(4001, `没有 ${materialName}`);
-    char.materialInventory!.set(materialName, currentQty - 1);
-    if ((char.materialInventory?.get(materialName) || 0) <= 0) {
-      char.materialInventory!.delete(materialName);
-    }
-    char.markModified('materialInventory');
-    await char.save();
 
     // 构建附魔属性 - 清除旧附魔（兼容旧数据可能在 affixes 中的情况）
     const cleanAffixes = equip.affixes.filter(a => !a.type.startsWith('enchant_'));
@@ -492,6 +534,7 @@ class SectWorkshopService {
       materialName,
       effectLabel: materialConfig.effectLabel,
     };
+    });
   }
 
   // ─── Helpers ───────────────────────────────────

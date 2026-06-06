@@ -6,6 +6,7 @@ import { mailService } from './MailService';
 import { buildPlayerState, PlayerBattleState, MonsterState, SkillState } from './BattleShared';
 import { ACTIVE_SKILLS, PASSIVE_SKILLS, ALL_SKILLS } from '../types/game';
 import { getIO } from '../socket';
+import { withLock } from '../utils';
 
 const SHOP_ITEMS = [
   { name: '功法残卷', price: 10 },
@@ -223,6 +224,7 @@ export class DaoYiService {
   }
 
   async startBattle(characterId: mongoose.Types.ObjectId) {
+    return withLock(`daoyi-battle:${characterId}`, async () => {
     const arena = await this.initArena();
 
     // Check arena is occupied
@@ -251,23 +253,20 @@ export class DaoYiService {
       arena.battleStartTime = null;
     }
 
-    // Check 挑战书
-    const challengerChar = await Character.findById(characterId);
-    if (!challengerChar) throw new AppError(2004, '角色不存在');
+    // 原子扣减挑战书
+    const deductResult = await Character.findOneAndUpdate(
+      { _id: characterId, 'pillInventory.挑战书': { $gte: 1 } },
+      { $inc: { 'pillInventory.挑战书': -1 } },
+      { new: true },
+    );
+    if (!deductResult) throw new AppError(6103, '需要挑战书才能挑战');
 
-    const challengeBookQty = challengerChar.pillInventory?.get('挑战书') || 0;
-    if (challengeBookQty < 1) {
-      throw new AppError(6103, '需要挑战书才能挑战');
+    // 清理零值
+    if (deductResult.pillInventory?.get('挑战书') === 0) {
+      deductResult.pillInventory.delete('挑战书');
+      deductResult.markModified('pillInventory');
+      await deductResult.save();
     }
-
-    // Consume 挑战书 (consumed on start, whether win or lose)
-    if (challengeBookQty <= 1) {
-      challengerChar.pillInventory!.delete('挑战书');
-    } else {
-      challengerChar.pillInventory!.set('挑战书', challengeBookQty - 1);
-    }
-    challengerChar.markModified('pillInventory');
-    await challengerChar.save();
 
     // Increment session challenge count
     arena.challengeCounts!.set(charIdStr, currentCount + 1);
@@ -277,6 +276,8 @@ export class DaoYiService {
     await arena.save();
 
     // ---- Build challenger state ----
+    const challengerChar = await Character.findById(characterId);
+    if (!challengerChar) throw new AppError(2004, '角色不存在');
     const challengerAttrs = await attributeService.getEffectiveAttributes(characterId);
     const challengerPassiveEffects = await attributeService.getPassiveEffects(characterId);
     const challengerPlayerState = buildPlayerState(challengerAttrs, challengerChar, challengerPassiveEffects, true);
@@ -396,6 +397,7 @@ export class DaoYiService {
       passiveSkills: challengerPassiveSkillNames,
       defenderName: defenderChar.name,
     };
+    });
   }
 
   private buildDefenderMonsterState(
@@ -610,21 +612,24 @@ export class DaoYiService {
     const shopItem = SHOP_ITEMS.find(i => i.name === itemName);
     if (!shopItem) throw new AppError(1005, '商品不存在');
 
-    const char = await Character.findById(characterId);
-    if (!char) throw new AppError(2004, '角色不存在');
-
-    const points = char.arenaPoints || 0;
-    if (points < shopItem.price) {
-      throw new AppError(6107, `积分不足，需要${shopItem.price}积分`);
+    return withLock(`daoyi-shop:${characterId}`, async () => {
+    // 原子扣减积分 + 增加物品
+    const pillKey = `pillInventory.${itemName}`;
+    const result = await Character.findOneAndUpdate(
+      { _id: characterId, arenaPoints: { $gte: shopItem.price } },
+      { $inc: { arenaPoints: -shopItem.price, [pillKey]: 1 } },
+      { new: true },
+    );
+    if (!result) {
+      const char = await Character.findById(characterId).select('arenaPoints');
+      if (!char || (char.arenaPoints || 0) < shopItem.price) {
+        throw new AppError(6107, `积分不足，需要${shopItem.price}积分`);
+      }
+      throw new AppError(2004, '角色不存在');
     }
 
-    char.arenaPoints = points - shopItem.price;
-    const currentQty = char.pillInventory?.get(itemName) || 0;
-    char.pillInventory!.set(itemName, currentQty + 1);
-    char.markModified('pillInventory');
-    await char.save();
-
-    return { success: true, remainingPoints: char.arenaPoints };
+    return { success: true, remainingPoints: result.arenaPoints };
+    });
   }
 }
 

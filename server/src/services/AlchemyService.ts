@@ -103,6 +103,7 @@ export class AlchemyService {
    * 单个炼制：指定炉位炼制指定丹药
    */
   async startSingleRefining(characterId: mongoose.Types.ObjectId, slotIndex: number, pillName: string) {
+    return withLock(`alchemy:${characterId}`, async () => {
     const alchemy = await Alchemy.findOne({ characterId });
     if (!alchemy) throw new AppError(2004, '炼丹数据不存在，请先通过炼丹界面初始化');
 
@@ -119,24 +120,26 @@ export class AlchemyService {
     if (!recipe) throw new AppError(9502, '该丹药未解锁或不存在');
     if (!PILL_CONFIG[pillName]) throw new AppError(9502, '丹药配置不存在');
 
-    // 检查材料
-    const character = await Character.findById(characterId);
-    if (!character) throw new AppError(2004, '角色不存在');
-
-    const herbQty = character.materialInventory?.get(recipe.herbName) || 0;
-    if (herbQty < recipe.quantity) {
+    // 原子扣减材料 — 先检查后扣
+    const materialKey = `materialInventory.${recipe.herbName}`;
+    const deductResult = await Character.findOneAndUpdate(
+      { _id: characterId, [materialKey]: { $gte: recipe.quantity } },
+      { $inc: { [materialKey]: -recipe.quantity } },
+      { new: true },
+    );
+    if (!deductResult) {
+      // 检查是材料不存在还是数量不足
+      const char = await Character.findById(characterId);
+      const herbQty = char?.materialInventory?.get(recipe.herbName) || 0;
       throw new AppError(9503, `材料不足，需要 ${recipe.herbName}×${recipe.quantity}`);
     }
 
-    // 消耗材料
-    const newHerbQty = herbQty - recipe.quantity;
-    if (newHerbQty <= 0) {
-      character.materialInventory.delete(recipe.herbName);
-    } else {
-      character.materialInventory.set(recipe.herbName, newHerbQty);
+    // 清理零值 — Map 字段 $inc 为零后需删除 key
+    if (deductResult.materialInventory?.get(recipe.herbName) === 0) {
+      deductResult.materialInventory.delete(recipe.herbName);
+      deductResult.markModified('materialInventory');
+      await deductResult.save();
     }
-    character.markModified('materialInventory');
-    await character.save();
 
     // 占用炉位
     slot.pillName = pillName;
@@ -147,12 +150,14 @@ export class AlchemyService {
     await alchemy.save();
 
     return { furnaces: alchemy.furnaces };
+    });
   }
 
   /**
    * 一键炼制：填充所有空闲炉位，有多少材料炼多少炉
    */
   async startRefining(characterId: mongoose.Types.ObjectId, pillName: string) {
+    return withLock(`alchemy:${characterId}`, async () => {
     const alchemy = await Alchemy.findOne({ characterId });
     if (!alchemy) throw new AppError(2004, '炼丹数据不存在，请先通过炼丹界面初始化');
 
@@ -174,7 +179,7 @@ export class AlchemyService {
       throw new AppError(9502, '丹药配置不存在');
     }
 
-    // 检查材料
+    // 检查材料数量，确定可炼制炉数
     const character = await Character.findById(characterId);
     if (!character) throw new AppError(2004, '角色不存在');
 
@@ -186,11 +191,25 @@ export class AlchemyService {
     // 计算可炼制炉数：材料够多少份 + 空闲炉位数，取较小值
     const maxBatches = Math.floor(herbQty / recipe.quantity);
     const batchCount = Math.min(maxBatches, emptySlots.length);
+    const totalMaterialNeeded = recipe.quantity * batchCount;
 
-    // 批量消耗材料
-    character.materialInventory.set(recipe.herbName, herbQty - recipe.quantity * batchCount);
-    character.markModified('materialInventory');
-    await character.save();
+    // 原子扣减材料
+    const materialKey = `materialInventory.${recipe.herbName}`;
+    const deductResult = await Character.findOneAndUpdate(
+      { _id: characterId, [materialKey]: { $gte: totalMaterialNeeded } },
+      { $inc: { [materialKey]: -totalMaterialNeeded } },
+      { new: true },
+    );
+    if (!deductResult) {
+      throw new AppError(9503, `材料不足，需要 ${recipe.herbName}×${totalMaterialNeeded}`);
+    }
+
+    // 清理零值
+    if (deductResult.materialInventory?.get(recipe.herbName) === 0) {
+      deductResult.materialInventory.delete(recipe.herbName);
+      deductResult.markModified('materialInventory');
+      await deductResult.save();
+    }
 
     // 批量占用炉位
     const now = new Date();
@@ -204,6 +223,7 @@ export class AlchemyService {
     await alchemy.save();
 
     return { furnaces: alchemy.furnaces, startedCount: batchCount };
+    });
   }
 
   /**
@@ -372,17 +392,9 @@ export class AlchemyService {
    * 释放异火 - 消耗1个异火，所有炼制中的丹药缩短5分钟
    */
   async releaseStrangeFire(characterId: mongoose.Types.ObjectId) {
+    return withLock(`alchemy-fire:${characterId}`, async () => {
     const alchemy = await Alchemy.findOne({ characterId });
     if (!alchemy) throw new AppError(2004, '角色不存在');
-
-    const character = await Character.findById(characterId);
-    if (!character) throw new AppError(2004, '角色不存在');
-
-    // 检查异火数量
-    const fireCount = character.pillInventory?.get('异火') || 0;
-    if (fireCount < 1) {
-      throw new AppError(9501, '异火不足');
-    }
 
     // 检查是否有炼制中的丹药
     const refiningSlots = alchemy.furnaces.filter(f => f.pillName !== null && f.startedAt !== null);
@@ -390,14 +402,20 @@ export class AlchemyService {
       throw new AppError(9501, '没有炼制中的丹药');
     }
 
-    // 消耗1个异火（归零时清理条目）
-    const newFireCount = fireCount - 1;
-    if (newFireCount <= 0) {
-      character.pillInventory!.delete('异火');
-    } else {
-      character.pillInventory!.set('异火', newFireCount);
+    // 原子扣减异火 — 先检查后扣
+    const result = await Character.findOneAndUpdate(
+      { _id: characterId, 'pillInventory.异火': { $gte: 1 } },
+      { $inc: { 'pillInventory.异火': -1 } },
+      { new: true },
+    );
+    if (!result) throw new AppError(9501, '异火不足');
+
+    // 清理零值
+    if (result.pillInventory?.get('异火') === 0) {
+      result.pillInventory.delete('异火');
+      result.markModified('pillInventory');
+      await result.save();
     }
-    character.markModified('pillInventory');
 
     // 每个炼制中的炉位缩减5分钟（300000毫秒）
     const REDUCE_MS = 5 * 60 * 1000;
@@ -409,9 +427,9 @@ export class AlchemyService {
 
     alchemy.markModified('furnaces');
     await alchemy.save();
-    await character.save();
 
     return { furnaces: alchemy.furnaces };
+    });
   }
 
   /**

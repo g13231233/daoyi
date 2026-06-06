@@ -47,7 +47,7 @@ export class MarketController {
 
   async listings(req: Request, res: Response, next: NextFunction) {
     try {
-      await requireCharacter(req.user!.userId);
+      const character = await requireCharacter(req.user!.userId);
       const { itemType, quality, search, sortBy, page, pageSize } = req.query;
       const result = await marketService.getListings({
         itemType: itemType as string,
@@ -56,7 +56,7 @@ export class MarketController {
         sortBy: sortBy as string,
         page: page ? parseInt(page as string) : undefined,
         pageSize: pageSize ? parseInt(pageSize as string) : undefined,
-      });
+      }, character._id.toString());
       res.json({ code: 0, message: '成功', data: result });
     } catch (error) {
       next(error);

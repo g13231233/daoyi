@@ -338,12 +338,11 @@ export function useTeamBattle(teamId: string) {
   }
 
   function cleanupListeners() {
-    // Keep socket listeners alive for background battle
-    // Only clean up timers
     if (pingInterval) {
       clearInterval(pingInterval)
       pingInterval = null
     }
+    listenersSetup = false
   }
 
   function startPing() {

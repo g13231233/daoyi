@@ -264,6 +264,7 @@ export class BattleService {
         } else if (item.type === 'pill' || item.type === 'challenge_book') {
           const current = character.pillInventory?.get(item.name) || 0;
           character.pillInventory!.set(item.name, current + item.quantity);
+          character.markModified('pillInventory');
         }
       }
     }

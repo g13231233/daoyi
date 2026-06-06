@@ -159,13 +159,9 @@ function handleKeydown(e: KeyboardEvent) {
 async function handleTeamLink(teamId: string) {
   try {
     const r: any = await joinTeam(teamId)
-    if (r.code === 0) {
-      ui.showToast('加入队伍成功！', 'success')
-      const socket = getSocket()
-      socket?.emit('team:join', { teamId })
-    } else {
-      ui.showToast(r.message || '加入失败', 'error')
-    }
+    ui.showToast('加入队伍成功！', 'success')
+    const socket = getSocket()
+    socket?.emit('team:join', { teamId })
   } catch (e: any) {
     ui.showToast(e?.message || '加入失败', 'error')
   }
@@ -199,7 +195,7 @@ async function showPlayerInfo(characterId: string | null | undefined, playerName
   playerPopupInfo.value = null
   try {
     const res: any = await getCharacterPublicInfo(characterId)
-    if (res.code === 0 && res.data) {
+    if (res.data) {
       playerPopupInfo.value = {
         name: res.data.name,
         realm: res.data.realm,
@@ -283,7 +279,7 @@ function closePlayerPopup() {
       ref="chatListRef"
       class="flex-1 overflow-y-auto px-3 py-2 space-y-1 scroll-container"
     >
-      <div v-for="(msg, idx) in messages" :key="idx" class="flex items-baseline py-0.5 leading-tight">
+      <div v-for="msg in messages" :key="msg.time + '-' + msg.from" class="flex items-baseline py-0.5 leading-tight">
         <span v-if="msg.characterId" class="shrink-0 cursor-pointer" @click="showPlayerInfo(msg.characterId, msg.from)">
           <span v-if="msg.activeTitleName" class="text-[11px] font-bold font-ink" :style="titleTextStyle('gold')">【{{ msg.activeTitleName }}】</span>
           <span class="text-gold-400 font-bold text-[11px] hover:text-gold-300">{{ msg.from }}:</span>

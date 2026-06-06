@@ -414,7 +414,9 @@
       "Bash(curl -sSL https://raw.githubusercontent.com/usestrix/strix/main/README.md)",
       "Bash(curl -s http://47.120.9.77/api/character/public/000000000000000000000000)",
       "Bash(curl -s -o /dev/null -w \"%{http_code}\" http://47.120.9.77/)",
-      "Bash(GIT_SSL_NO_VERIFY=1 git push)"
+      "Bash(GIT_SSL_NO_VERIFY=1 git push)",
+      "Bash(tar -czf /tmp/daoyi-deploy-v2.tar.gz --exclude='server/node_modules' --exclude='server/dist' client/dist/ nginx.conf docker-compose.yml server/)",
+      "Bash(scp -i ~/.ssh/daoyi_deploy /tmp/daoyi-deploy-v2.tar.gz root@47.120.9.77:/opt/)"
     ],
     "additionalDirectories": [
       "c:\\Users\\11099\\.claude\\projects\\c--Users-11099-Desktop-new\\memory",

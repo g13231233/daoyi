@@ -560,6 +560,7 @@ export class CharacterService {
           }
           character.realm = nextRealm;
           character.realmLevel = 1;
+          character.skillPoints = (character.skillPoints || 0) + 1;
           this.unlockMapsForRealm(character._id, nextRealm).catch(() => {});
           titleService.checkRealmTitles(character._id, nextRealm).catch(() => {});
         } else {

@@ -306,7 +306,7 @@ async function initSession() {
     }
   } catch (error: any) {
     // 角色不存在时静默处理（服务端返回 400），不清除已有状态
-    if (error?.response?.status === 400 || error?.response?.status === 404) {
+    if (error?.code === 400 || error?.code === 404) {
       if (!auth.hasCharacter) {
         auth.setHasCharacter(false)
       }

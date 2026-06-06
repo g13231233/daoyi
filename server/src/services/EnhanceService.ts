@@ -29,37 +29,34 @@ export class EnhanceService {
     // Spirit stone cost: proportional to level
     const stoneCost = cost * 100;
 
-    // Check character carbon
-    const character = await Character.findById(characterId);
-    if (!character) throw new AppError(2004, '角色不存在');
-
-    if ((character.carbon || 0) < cost) {
-      throw new AppError(4006, `灵铁不足，需要 ${cost} 灵铁，当前拥有 ${character.carbon || 0}`);
+    // Atomic deduction of carbon and spiritStones — prevents race condition
+    const updatedChar = await Character.findOneAndUpdate(
+      { _id: characterId, carbon: { $gte: cost }, spiritStones: { $gte: stoneCost } },
+      { $inc: { carbon: -cost, spiritStones: -stoneCost } },
+      { new: true, select: 'carbon spiritStones sectId' },
+    );
+    if (!updatedChar) {
+      // Re-check which one was insufficient
+      const character = await Character.findById(characterId);
+      if (!character) throw new AppError(2004, '角色不存在');
+      if ((character.carbon || 0) < cost) {
+        throw new AppError(4006, `灵铁不足，需要 ${cost} 灵铁，当前拥有 ${character.carbon || 0}`);
+      }
+      if (character.spiritStones < stoneCost) {
+        throw new AppError(4006, `灵石不足，需要 ${stoneCost} 灵石，当前拥有 ${character.spiritStones}`);
+      }
+      throw new AppError(4006, '资源不足');
     }
-    if (character.spiritStones < stoneCost) {
-      throw new AppError(4006, `灵石不足，需要 ${stoneCost} 灵石，当前拥有 ${character.spiritStones}`);
-    }
 
-    // Deduct carbon and spirit stones
-    character.carbon = (character.carbon || 0) - cost;
-    character.spiritStones -= stoneCost;
-
-    // Increase enhance level
+    // Increase enhance level (deduction succeeded)
     equipment.enhanceLevel += 1;
-
-    // Update equipment base attributes by +10% of original
-    // We compound: each level adds 10% of the then-current value
-    // Simpler approach: recalc from stored base * (1 + enhanceLevel * 0.10) in AttributeService
-    // So we keep baseAttr as original and handle multiplier in AttributeService
-
     await equipment.save();
-    await character.save();
 
     // Recalculate equipment bonuses
     await attributeService.recalcEquipmentBonuses(characterId);
 
     // 宗门每日任务：装备淬炼
-    if (character.sectId) {
+    if (updatedChar.sectId) {
       sectService.updateMissionProgress(characterId, 'daily', 5, 1).catch(() => {});
     }
 
@@ -72,8 +69,8 @@ export class EnhanceService {
       enhanceLevel: equipment.enhanceLevel,
       cost,
       stoneCost,
-      remainingCarbon: character.carbon,
-      remainingStones: character.spiritStones,
+      remainingCarbon: updatedChar.carbon,
+      remainingStones: updatedChar.spiritStones,
     };
     });
   }

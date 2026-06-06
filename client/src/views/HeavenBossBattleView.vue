@@ -49,7 +49,7 @@ async function fetchRanking() {
   loadingRanking.value = true
   try {
     const r: any = await getHeavenBossRanking()
-    if (r.code === 0 && r.data) {
+    if (r.data) {
       wbRankings.value = r.data.rankings || []
       wbTotal.value = r.data.totalPlayers || 0
     } else {
@@ -225,6 +225,8 @@ async function tickLoop() {
     _timer = setTimeout(tickLoop, delay)
   } catch (e) {
     console.error('Heaven boss tick error:', e)
+    battleActive.value = false
+    if (_timer) { clearTimeout(_timer); _timer = null }
   }
 }
 
@@ -233,19 +235,16 @@ async function endBattle(victory: boolean, stolen: boolean) {
   if (_timer) { clearTimeout(_timer); _timer = null }
   try {
     const r: any = await heavenBossFinishBattle(victory)
-    if (r.code === 0) {
-      // If rewards were claimed (new ranking system), show victory even if not the killer
-      const hasRewards = r.data?.rewards?.exp > 0 || r.data?.rewards?.spiritStones > 0 || r.data?.rewards?.items?.length > 0
-      if (hasRewards) {
-        killStolen.value = false
-        battleResult.value = { victory: true, ...r.data }
-      } else {
-        battleResult.value = { victory: victory && !(r.data?.killStolen), ...r.data }
-        if (r.data?.killStolen) killStolen.value = true
-      }
-      if (victory && !r.data?.killStolen) {
-        await characterStore.fetchCharacter()
-      }
+    const hasRewards = r.data?.rewards?.exp > 0 || r.data?.rewards?.spiritStones > 0 || r.data?.rewards?.items?.length > 0
+    if (hasRewards) {
+      killStolen.value = false
+      battleResult.value = { victory: true, ...r.data }
+    } else {
+      battleResult.value = { victory: victory && !(r.data?.killStolen), ...r.data }
+      if (r.data?.killStolen) killStolen.value = true
+    }
+    if (victory && !r.data?.killStolen) {
+      await characterStore.fetchCharacter()
     }
   } catch (e: any) {
     ui.showToast(e?.message || '结算失败', 'error')

@@ -240,7 +240,7 @@ async function loadSkills() {
 async function loadSetBonuses() {
   try {
     const r: any = await getSetBonuses()
-    if (r.code === 0 && r.data) {
+    if (r.data) {
       setBonuses.value = r.data
     }
   } catch { /* ignore */ }
@@ -281,7 +281,8 @@ async function hEquip(id: string) {
     await Promise.all([loadBag(), characterStore.fetchCharacter()])
     await nextTick()
     if (selectedItem.value && selectedItem.value._id === id) {
-      selectedItem.value.isEquipped = true
+      const fresh = bagData.value?.equipment?.find((e: any) => e._id === id)
+      if (fresh) selectedItem.value = { ...fresh }
     }
     emit('dataChange')
   } catch (e: any) {
@@ -295,7 +296,8 @@ async function hUnequip(id: string) {
     await Promise.all([loadBag(), characterStore.fetchCharacter()])
     await nextTick()
     if (selectedItem.value && selectedItem.value._id === id) {
-      selectedItem.value.isEquipped = false
+      const fresh = bagData.value?.equipment?.find((e: any) => e._id === id)
+      if (fresh) selectedItem.value = { ...fresh }
     }
     emit('dataChange')
   } catch (e: any) {
@@ -322,14 +324,10 @@ async function confirmExpand() {
 async function hUsePill(pillName: string) {
   try {
     const r: any = await useItem('pill', pillName, 1)
-    if (r.code === 0) {
-      ui.showToast(`使用 ${pillName} 成功`, 'success')
-      await Promise.all([characterStore.fetchCharacter(), loadBag()])
-      clearSelection()
-      emit('dataChange')
-    } else {
-      ui.showToast(r.message || '使用失败', 'error')
-    }
+    ui.showToast(`使用 ${pillName} 成功`, 'success')
+    await Promise.all([characterStore.fetchCharacter(), loadBag()])
+    clearSelection()
+    emit('dataChange')
   } catch (e: any) {
     ui.showToast(e?.message || '使用失败', 'error')
   }

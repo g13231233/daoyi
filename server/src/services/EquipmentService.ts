@@ -45,6 +45,7 @@ export class EquipmentService {
    * Unequip an item
    */
   async unequipItem(characterId: mongoose.Types.ObjectId, equipmentId: string) {
+    return withLock(`equip:${equipmentId}`, async () => {
     const equipment = await Equipment.findOne({ _id: new mongoose.Types.ObjectId(equipmentId), characterId });
     if (!equipment) throw new AppError(4001, '装备不存在');
 
@@ -54,6 +55,7 @@ export class EquipmentService {
     await attributeService.recalcEquipmentBonuses(characterId);
 
     return { unequipped: true, slot: SLOT_NAMES[equipment.equipSlot] };
+    });
   }
 
   /**
@@ -81,7 +83,7 @@ export class EquipmentService {
 
     await Equipment.deleteMany({ _id: { $in: objectIds }, characterId });
 
-    // Add carbon to character with 9999 cap
+    // 在锁内安全增加碳元素，确保 9999 上限
     const char = await Character.findById(characterId);
     if (char) {
       char.carbon = Math.min((char.carbon || 0) + totalCarbon, 9999);
@@ -102,6 +104,7 @@ export class EquipmentService {
    * Decompose all items of a given quality into 碳元素
    */
   async decomposeAllByQuality(characterId: mongoose.Types.ObjectId, quality: string) {
+    return withLock(`decompose-all:${characterId}:${quality}`, async () => {
     const items = await Equipment.find({ characterId, quality, isEquipped: false });
 
     const carbonValues: Record<string, number> = {
@@ -113,7 +116,7 @@ export class EquipmentService {
 
     await Equipment.deleteMany({ _id: { $in: items.map(i => i._id) }, characterId });
 
-    // Add carbon to character with 9999 cap
+    // 在锁内安全增加碳元素，确保 9999 上限
     const char = await Character.findById(characterId);
     if (char) {
       char.carbon = Math.min((char.carbon || 0) + totalCarbon, 9999);
@@ -124,6 +127,7 @@ export class EquipmentService {
       decomposed: items.length,
       obtainedCarbon: totalCarbon,
     };
+    });
   }
 }
 

@@ -14,6 +14,7 @@ const rankings = ref<any[]>([])
 const loading = ref(false)
 
 const realmChars = ['一', '二', '三', '四', '五', '六', '七', '八', '九']
+function realmChar(level: number) { return realmChars[level - 1] || '' }
 
 async function loadRanking() {
   loading.value = true
@@ -29,6 +30,7 @@ async function loadRanking() {
 
 function switchTab(tab: 'cultivation' | 'wealth' | 'tower' | 'power' | 'sect' | 'arena') {
   activeTab.value = tab
+  rankings.value = [] // 清空旧数据，避免渲染错位
   loadRanking()
 }
 
@@ -143,7 +145,7 @@ function closePlayerInfo() {
                 占领 {{ entry.occupyCount }} 次
               </span>
               <span v-else class="realm-badge-sm text-[9px]">
-                {{ entry.realm }}{{ realmChars[entry.realmLevel - 1] || '' }}重
+                {{ entry.realm }}{{ realmChar(entry.realmLevel) }}重
               </span>
               <span v-if="entry.activeTitleName" class="text-[10px] font-medium font-ink" :style="titleTextStyle(entry.activeTitleColor || 'white')">【{{ entry.activeTitleName }}】</span>
             </div>
@@ -184,7 +186,7 @@ function closePlayerInfo() {
           </template>
           <template v-else>
             <div class="text-xs text-depth-400">
-              {{ entry.realm }}{{ realmChars[entry.realmLevel - 1] || '' }}重
+              {{ entry.realm }}{{ realmChar(entry.realmLevel) }}重
             </div>
           </template>
         </div>
@@ -196,3 +198,9 @@ function closePlayerInfo() {
   <PlayerInfoModal :character-id="selectedCharacterId" @close="closePlayerInfo" />
   </div>
 </template>
+
+<style scoped>
+.leaderboard-wrapper {
+  width: 100%;
+}
+</style>

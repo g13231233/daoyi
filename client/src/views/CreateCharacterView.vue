@@ -48,7 +48,7 @@ async function handleCreate() {
     auth.setHasCharacter(true, name.value)
     router.push('/')
   } catch (err: any) {
-    const msg = err?.response?.data?.message || ''
+    const msg = err?.message || ''
     if (msg.includes('已有角色')) { auth.setHasCharacter(true); router.push('/'); return }
     error.value = msg || '创建失败'
   } finally { loading.value = false }

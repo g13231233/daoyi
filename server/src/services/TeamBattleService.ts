@@ -88,17 +88,41 @@ export class TeamBattleService {
       }
     }
 
-    // Deduct stamina
+    // Deduct stamina atomically for each member
     for (const member of members) {
-      member.stamina -= staminaCost;
-      await member.save();
+      const updated = await Character.findOneAndUpdate(
+        { _id: member._id, stamina: { $gte: staminaCost } },
+        { $inc: { stamina: -staminaCost } },
+        { new: true },
+      );
+      if (!updated) {
+        // Refund already-deducted members
+        for (const prevMember of members) {
+          if (prevMember._id.equals(member._id)) break;
+          await Character.findByIdAndUpdate(prevMember._id, { $inc: { stamina: staminaCost } });
+        }
+        throw new AppError(7002, `队员 ${member.name} 体力不足，需要 ${staminaCost} 点体力`);
+      }
     }
 
-    // 圣墟扣除仙界令牌
+    // 圣墟扣除仙界令牌（原子扣减）
     if (mapConfig.type === '圣墟') {
       for (const member of members) {
-        member.heavenTokens -= 1;
-        await member.save();
+        const updated = await Character.findOneAndUpdate(
+          { _id: member._id, heavenTokens: { $gte: 1 } },
+          { $inc: { heavenTokens: -1 } },
+          { new: true },
+        );
+        if (!updated) {
+          // 退回已扣除的体力和令牌
+          for (const prevMember of members) {
+            await Character.findByIdAndUpdate(prevMember._id, { $inc: { stamina: staminaCost } });
+            if (!prevMember._id.equals(member._id)) {
+              await Character.findByIdAndUpdate(prevMember._id, { $inc: { heavenTokens: 1 } });
+            }
+          }
+          throw new AppError(7002, `队员 ${member.name} 仙界令牌不足`);
+        }
       }
     }
 
@@ -1070,6 +1094,7 @@ export class TeamBattleService {
             });
             const cur = member.pillInventory?.get('灵泉') || 0;
             member.pillInventory!.set('灵泉', cur + 1);
+            member.markModified('pillInventory');
           }
           // 异火 5%
           if (Math.random() < 0.05) {
@@ -1082,6 +1107,7 @@ export class TeamBattleService {
             });
             const cur = member.pillInventory?.get('异火') || 0;
             member.pillInventory!.set('异火', cur + 1);
+            member.markModified('pillInventory');
           }
         }
       }
@@ -1111,6 +1137,7 @@ export class TeamBattleService {
           if (Math.random() < 0.01) {
             const current = member.pillInventory?.get('挑战书') || 0;
             member.pillInventory!.set('挑战书', current + 1);
+            member.markModified('pillInventory');
             items.push({
               memberId: member._id.toString(),
               memberName: member.name,
@@ -1136,6 +1163,7 @@ export class TeamBattleService {
             });
             const cur = member.pillInventory?.get('天界令牌') || 0;
             member.pillInventory!.set('天界令牌', cur + 1);
+            member.markModified('pillInventory');
           }
           if (Math.random() < 0.05) {
             const qty = randomInt(1, 3);
@@ -1148,6 +1176,7 @@ export class TeamBattleService {
             });
             const cur = member.pillInventory?.get('功法残卷') || 0;
             member.pillInventory!.set('功法残卷', cur + qty);
+            member.markModified('pillInventory');
           }
           if (Math.random() < 0.03) {
             items.push({
@@ -1159,6 +1188,7 @@ export class TeamBattleService {
             });
             const cur = member.pillInventory?.get('天机密令') || 0;
             member.pillInventory!.set('天机密令', cur + 1);
+            member.markModified('pillInventory');
           }
           if (Math.random() < 0.02) {
             items.push({
@@ -1181,6 +1211,7 @@ export class TeamBattleService {
             });
             const cur = member.pillInventory?.get('挑战书') || 0;
             member.pillInventory!.set('挑战书', cur + 1);
+            member.markModified('pillInventory');
           }
         }
       }
@@ -1267,16 +1298,22 @@ export class TeamBattleService {
       throw new AppError(8007, '只有队长可以发起再次挑战');
     }
 
-    // Check and deduct stamina for all members
+    // Check and deduct stamina atomically for all members
     const members = await Character.find({ _id: { $in: team.members } });
     for (const member of members) {
-      if (member.stamina < 5) {
+      const updated = await Character.findOneAndUpdate(
+        { _id: member._id, stamina: { $gte: 5 } },
+        { $inc: { stamina: -5 } },
+        { new: true },
+      );
+      if (!updated) {
+        // Refund already-deducted members
+        for (const prevMember of members) {
+          if (prevMember._id.equals(member._id)) break;
+          await Character.findByIdAndUpdate(prevMember._id, { $inc: { stamina: 5 } });
+        }
         throw new AppError(7002, `队员 ${member.name} 体力不足`);
       }
-    }
-    for (const member of members) {
-      member.stamina -= 5;
-      await member.save();
     }
 
     // Cancel cleanup timer

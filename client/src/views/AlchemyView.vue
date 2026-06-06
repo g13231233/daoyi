@@ -360,12 +360,16 @@ async function confirmBuyFurnace() {
     const data = res.data
     showFurnaceConfirm.value = false
     furnaceCount.value = data.furnaceCount
-    if (data.expandType === 'jade') {
-      characterStore.character!.jade = data.jade
-    } else {
-      spiritStones.value = data.spiritStones
-      carbon.value = data.carbon ?? 0
-    }
+      if (data.expandType === 'jade') {
+        if (characterStore.character) characterStore.character.jade = data.jade
+      } else {
+        spiritStones.value = data.spiritStones
+        carbon.value = data.carbon ?? 0
+        if (characterStore.character) {
+          characterStore.character.spiritStones = data.spiritStones
+          characterStore.character.carbon = data.carbon ?? characterStore.character.carbon
+        }
+      }
     await fetchAlchemyInfo()
     ui.showToast(`购买成功！当前 ${data.furnaceCount} 个炼丹炉`)
   } catch (e: any) {
@@ -675,7 +679,7 @@ onUnmounted(() => {
           <div class="flex flex-col gap-3 max-h-48 overflow-y-auto">
             <div
               v-for="(item, idx) in collectResults"
-              :key="idx"
+              :key="item.pillName + '-' + idx"
               class="flex items-center justify-between py-2 px-3 rounded"
               style="background: #1a1a2e; border: 1px solid #2a2a3e"
             >

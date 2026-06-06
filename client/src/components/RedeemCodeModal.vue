@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { redeemCode } from '../services/gameApi'
 
 const props = defineProps<{
@@ -44,6 +44,13 @@ function handleClose() {
   loading.value = false
   emit('close')
 }
+
+// 清空输入时清除错误提示
+watch(code, () => {
+  if (result.value && !result.value.success) {
+    result.value = null
+  }
+})
 
 function getRewardLabel(reward: any): string {
   if (reward.name === '灵石') return `灵石 ×${reward.quantity}`

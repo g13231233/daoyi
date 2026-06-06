@@ -36,7 +36,7 @@ async function loadStatus() {
   loading.value = true
   try {
     const r = await getDailyCheckinStatus()
-    if (r.code === 0) status.value = r.data
+    status.value = r.data
   } finally {
     loading.value = false
   }

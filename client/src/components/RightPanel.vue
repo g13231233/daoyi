@@ -64,7 +64,7 @@ async function handleAvatarFile(e: Event) {
       reader.readAsDataURL(file)
     })
     const r: any = await uploadAvatar(base64)
-    if (r.code === 0 && characterStore.character) {
+    if (characterStore.character) {
       characterStore.character.avatar = r.data.avatar
       ui.showToast('头像已更新', 'success')
     }
@@ -117,7 +117,7 @@ const attributesList = computed(() => {
 
 const realmDisplay = computed(() => {
   if (!char.value) return ''
-  return `${char.value.realm}${['一','二','三','四','五','六','七','八','九'][char.value.realmLevel - 1]}重`
+  return `${char.value.realm}${characterStore.realmLevelChar(char.value.realmLevel)}重`
 })
 
 onMounted(async () => {
@@ -145,7 +145,7 @@ async function loadEquipment() {
 }
 
 async function loadSetBonuses() {
-  try { const r: any = await getSetBonuses(); if (r.code === 0 && r.data) setBonuses.value = r.data } catch { /* ignore */ }
+  try { const r: any = await getSetBonuses(); if (r.data) setBonuses.value = r.data } catch { /* ignore */ }
 }
 
 async function loadActiveBuffs() {

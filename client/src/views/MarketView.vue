@@ -110,7 +110,7 @@ function goPage(page: number) {
 }
 
 function isOwnListing(listing: any): boolean {
-  return String(listing.sellerId) === String(char.value?.characterId)
+  return listing.isOwn === true
 }
 
 function getUnitPrice(listing: any): number {
@@ -178,6 +178,8 @@ async function confirmBuyAction() {
     loadBrowse()
   } catch (e: any) {
     ui.showToast(e?.message || '购买失败', 'error')
+    showBuyConfirm.value = false
+    buyConfirmListing.value = null
   } finally {
     buyConfirmLoading.value = false
   }

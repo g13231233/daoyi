@@ -67,9 +67,7 @@ async function fetchBattleRecord() {
   loadingRecord.value = true
   try {
     const r: any = await getHeavenBossBattleRecord()
-    if (r.code === 0) {
-      battleRecord.value = r.data
-    }
+    battleRecord.value = r.data
   } catch {
     // silently fail
   } finally {
@@ -157,7 +155,7 @@ async function loadDaoYiStatus() {
   daoYiLoading.value = true
   try {
     const r: any = await getDaoYiStatus()
-    if (r.code === 0 && r.data) {
+    if (r.data) {
       daoYiStatus.value = r.data
       // Update countdowns
       if (r.data.holder?.holdRemaining > 0) {
@@ -206,10 +204,8 @@ async function handleDaoYiOccupy() {
   if (daoYiBattleActive.value) return
   try {
     const r: any = await daoYiOccupy()
-    if (r.code === 0) {
-      ui.showToast('占领成功，开始坚守！', 'success')
-      loadDaoYiStatus()
-    }
+    ui.showToast('占领成功，开始坚守！', 'success')
+    loadDaoYiStatus()
   } catch (e: any) {
     ui.showToast(e?.message || '占领失败', 'error')
   }
@@ -220,7 +216,7 @@ async function handleDaoYiChallenge() {
   daoYiBattleLoading.value = true
   try {
     const r: any = await daoYiStartBattle()
-    if (r.code === 0 && r.data) {
+    if (r.data) {
       daoYiPlayer.value = r.data.player
       daoYiDefender.value = r.data.monsters[0]
       daoYiSkills.value = r.data.skills || []
@@ -243,7 +239,7 @@ function startDaoYiBattleLoop() {
     if (!daoYiBattleActive.value || !daoYiPlayer.value || !daoYiDefender.value) return
     try {
       const r: any = await daoYiBattleTick(daoYiPendingSkill.value)
-      if (r.code === 0 && r.data) {
+      if (r.data) {
         daoYiPendingSkill.value = undefined
         daoYiPlayer.value = r.data.player
         if (r.data.monsters?.[0]) {
@@ -361,15 +357,15 @@ async function handleDaoYiBattleFinish() {
   stopDaoYiBattleLoop()
   try {
     const r: any = await daoYiFinishBattle()
-    if (r.code === 0 && r.data) {
+    if (r.data) {
       const victory = r.data.victory
       daoYiBattleResult.value = r.data
       // Update character store
-      if (r.data.expGained) {
-        characterStore.character!.exp = (characterStore.character!.exp || 0) + r.data.expGained
+      if (r.data.expGained && characterStore.character) {
+        characterStore.character.exp = (characterStore.character.exp || 0) + r.data.expGained
       }
-      if (r.data.stonesGained) {
-        characterStore.character!.spiritStones = (characterStore.character!.spiritStones || 0) + r.data.stonesGained
+      if (r.data.stonesGained && characterStore.character) {
+        characterStore.character.spiritStones = (characterStore.character.spiritStones || 0) + r.data.stonesGained
       }
       if (r.data.arenaPoints) {
         // Points refresh when status reloads
@@ -397,10 +393,8 @@ async function handleDaoYiExchange(itemName: string) {
   daoYiExchanging.value = true
   try {
     const r: any = await daoYiExchange(itemName)
-    if (r.code === 0) {
-      ui.showToast(`兑换${itemName}成功`, 'success')
-      loadDaoYiStatus()
-    }
+    ui.showToast(`兑换${itemName}成功`, 'success')
+    loadDaoYiStatus()
   } catch (e: any) {
     ui.showToast(e?.message || '兑换失败', 'error')
   }
@@ -412,7 +406,7 @@ async function loadHeavenBoss() {
   loadingBoss.value = true
   try {
     const r: any = await getHeavenBossCurrent()
-    if (r.code === 0 && r.data) {
+    if (r.data) {
       heavenBoss.value = r.data
       if (r.data.defeated && r.data.defeatedAt) {
         startBossCooldownTimer()
@@ -925,7 +919,7 @@ async function handleJoinTeam(teamId: string) {
   joiningTeamId.value = teamId
   try {
     const r: any = await joinTeam(teamId)
-    if (r.code === 0) { ui.showToast('加入成功','success'); getSocket()?.emit('team:join', { teamId }); await loadTeam(); showTeamPanel.value = true; showTeamList.value = false }
+    ui.showToast('加入成功','success'); getSocket()?.emit('team:join', { teamId }); await loadTeam(); showTeamPanel.value = true; showTeamList.value = false
   } catch(e: any) { ui.showToast(e?.message || '加入失败','error') }
   finally { joiningTeamId.value = null }
 }

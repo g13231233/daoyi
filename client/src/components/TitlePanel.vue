@@ -80,9 +80,7 @@ async function loadTitles() {
   loading.value = true
   try {
     const r: any = await getTitleList()
-    if (r.code === 0) {
-      titles.value = r.data || []
-    }
+    titles.value = r.data || []
   } catch {
     // silent
   } finally {
@@ -93,13 +91,9 @@ async function loadTitles() {
 async function hActivate(titleId: string) {
   try {
     const r: any = await activateTitle(titleId)
-    if (r.code === 0) {
-      ui.showToast('称号已激活', 'success')
-      await loadTitles()
-      await characterStore.fetchCharacter()
-    } else {
-      ui.showToast(r.message || '激活失败', 'error')
-    }
+    ui.showToast('称号已激活', 'success')
+    await loadTitles()
+    await characterStore.fetchCharacter()
   } catch {
     ui.showToast('激活失败', 'error')
   }
@@ -108,11 +102,9 @@ async function hActivate(titleId: string) {
 async function hDeactivate() {
   try {
     const r: any = await deactivateTitle()
-    if (r.code === 0) {
-      ui.showToast('称号已解除', 'info')
-      await loadTitles()
-      await characterStore.fetchCharacter()
-    }
+    ui.showToast('称号已解除', 'info')
+    await loadTitles()
+    await characterStore.fetchCharacter()
   } catch {
     ui.showToast('解除失败', 'error')
   }
@@ -129,7 +121,11 @@ function closeDetail() {
 onMounted(async () => {
   await loadTitles()
   // 标记已查看，清除红点
-  await markTitlesViewed()
+  try {
+    await markTitlesViewed()
+    // 更新本地 isNew 状态，使"新"标签消失
+    titles.value = titles.value.map(t => ({ ...t, isNew: false }))
+  } catch {}
   useNotificationStore().setCount('title', 0)
 })
 </script>

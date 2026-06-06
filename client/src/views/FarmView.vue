@@ -114,7 +114,7 @@ function formatSimpleTime(seconds: number): string {
 function formatGrowthTime(seconds: number): string {
   const hours = seconds / 3600
   if (hours === Math.floor(hours)) return `${hours}小时`
-  return `${hours}小时`
+  return `${hours.toFixed(1)}小时`
 }
 
 // 获取草药显示数据
@@ -339,12 +339,16 @@ async function confirmExpand() {
     const data = res.data
     showExpandConfirm.value = false
     plotCount.value = data.plotCount
-    if (data.expandType === 'jade') {
-      characterStore.character!.jade = data.jade
-    } else {
-      spiritStones.value = data.spiritStones
-      carbon.value = data.carbon ?? 0
-    }
+      if (data.expandType === 'jade') {
+        if (characterStore.character) characterStore.character.jade = data.jade
+      } else {
+        spiritStones.value = data.spiritStones
+        carbon.value = data.carbon ?? 0
+        if (characterStore.character) {
+          characterStore.character.spiritStones = data.spiritStones
+          characterStore.character.carbon = data.carbon ?? characterStore.character.carbon
+        }
+      }
     // 重建 plots 数组
     await fetchFarmInfo()
     ui.showToast(`扩地成功！当前 ${data.plotCount} 块地`)
@@ -649,7 +653,7 @@ onUnmounted(() => {
         <div class="flex flex-col gap-3 max-h-48 overflow-y-auto">
           <div
             v-for="(item, idx) in harvestResults"
-            :key="idx"
+            :key="item.herbName + '-' + idx"
             class="flex items-center justify-between py-2 px-3 rounded"
             style="background: #1a1a2e; border: 1px solid #2a2a3e"
           >

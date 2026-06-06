@@ -41,7 +41,7 @@ async function handleAvatarFile(e: Event) {
       reader.readAsDataURL(file)
     })
     const r: any = await uploadAvatar(base64)
-    if (r.code === 0 && characterStore.character) {
+    if (characterStore.character) {
       characterStore.character.avatar = r.data.avatar
       ui.showToast('头像已更新', 'success')
     }
@@ -160,11 +160,6 @@ function formatBuffEffect(key: string, val: number): string {
     return `${name} +${(val * 100)}%`
   }
   return `${name} +${val}`
-}
-
-const SLOT_PIECE_NAMES: Record<number, string> = {
-  0: '武器', 1: '头冠', 2: '胸甲', 3: '手套', 4: '护腿', 5: '战靴',
-  6: '法器', 7: '披风',
 }
 
 function eqSlotStyle(slotIdx: number) {
@@ -297,7 +292,7 @@ watch(() => characterStore.character, () => {
 })
 
 async function loadSetBonuses() {
-  try { const r: any = await getSetBonuses(); if (r.code === 0 && r.data) setBonuses.value = r.data } catch { /* ignore */ }
+  try { const r: any = await getSetBonuses(); if (r.data) setBonuses.value = r.data } catch { /* ignore */ }
 }
 async function loadEquipment() {
   try { const r: any = await getEquipment(); equipment.value = r.data || [] } catch { /* ignore */ }

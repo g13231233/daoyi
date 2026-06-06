@@ -202,14 +202,13 @@ function playerFloatsFn() {
 onMounted(async () => {
   try {
     const r: any = await getTowerProgress()
-    if (r.code === 0 && r.data) {
+    if (r.data) {
       progress.value = r.data
       floor.value = r.data.currentFloor || 1
     }
-    // 获取当前楼层预览信息（怪物血量、功法等）
     try {
       const fi: any = await getTowerFloorInfo(floor.value)
-      if (fi.code === 0 && fi.data) {
+      if (fi.data) {
         floorInfo.value = fi.data
       }
     } catch { /* 预览加载失败不影响主流程 */ }
@@ -287,6 +286,8 @@ async function tickLoop() {
     _timer = setTimeout(tickLoop, delay)
   } catch (e) {
     console.error('Tower tick error:', e)
+    battleActive.value = false
+    if (_timer) { clearTimeout(_timer); _timer = null }
   }
 }
 
@@ -295,14 +296,12 @@ async function endFloor() {
   if (_timer) { clearTimeout(_timer); _timer = null }
   try {
     const r: any = await finishTowerFloor(floor.value)
-    if (r.code === 0) {
-      battleResult.value = r.data
-      if (r.data.victory) {
-        floor.value = r.data.nextFloor || floor.value + 1
-        startNextCountdown()
-      }
-      await characterStore.fetchCharacter()
+    battleResult.value = r.data
+    if (r.data.victory) {
+      floor.value = r.data.nextFloor || floor.value + 1
+      startNextCountdown()
     }
+    await characterStore.fetchCharacter()
   } catch (e: any) {
     ui.showToast(e?.message || '结算失败', 'error')
   }

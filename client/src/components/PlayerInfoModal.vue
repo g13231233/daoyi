@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { getCharacterPublicInfo } from '../services/gameApi'
+import { useCharacterStore } from '../stores/character'
 import { QUALITY_HEX, qualityTextStyle, affixTextStyle, getEquipImage, REALMS, titleTextStyle, computeEquipPower, qBorder, getTierFromSet, tierBadgeStyle } from '../utils/constants'
+const characterStore = useCharacterStore()
 const props = withDefaults(defineProps<{
   characterId?: string | null
 }>(), {
@@ -21,9 +23,7 @@ watch(() => props.characterId, async (id) => {
   player.value = null
   try {
     const r: any = await getCharacterPublicInfo(id)
-    if (r.code === 0) {
-      player.value = r.data
-    }
+    player.value = r.data
   } catch (e) {
     console.error(e)
   } finally {
@@ -213,7 +213,7 @@ function eqSlotStyle(slotIdx: number) {
                   {{ player.name }}<span class="text-depth-400 ml-1 text-base font-bold shrink-0">{{ player.gender === 'male' ? '男' : '女' }}</span>
                 </div>
                 <div class="flex items-center gap-2 mt-1">
-                  <span class="realm-badge-sm inline-block">{{ player.realm }}{{ ['一','二','三','四','五','六','七','八','九'][player.realmLevel - 1] || '' }}重</span>
+                  <span class="realm-badge-sm inline-block">{{ player.realm }}{{ characterStore.realmLevelChar(player.realmLevel) }}重</span>
                   <span v-if="player.activeTitleName" class="text-[11px] font-bold font-ink" :style="titleTextStyle(player.activeTitleColor || 'white')">【{{ player.activeTitleName }}】</span>
                 </div>
               </div>

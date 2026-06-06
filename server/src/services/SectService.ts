@@ -8,6 +8,7 @@ import {
 } from '../models';
 import { AppError } from '../middleware';
 import { escapeRegex } from '../utils';
+import { withLock } from '../utils';
 import { getRedis } from '../config/redis';
 import { getIO } from '../socket';
 import { mailService } from './MailService';
@@ -641,6 +642,7 @@ class SectService {
 
   // ─── 签到 ─────────────────────────────────────────
   async checkIn(characterId: mongoose.Types.ObjectId, sectId: mongoose.Types.ObjectId, characterName: string) {
+    return withLock(`sect-checkin:${characterId}`, async () => {
     const member = await this.requireMember(characterId);
     const today = todayStr();
 
@@ -657,13 +659,8 @@ class SectService {
       await Character.findByIdAndUpdate(characterId, { $inc: { exp: 500 } });
     } else {
       reward = { type: 'material', value: '灵铁' };
-      const c = await Character.findById(characterId);
-      if (c) {
-        const cur = c.pillInventory?.get('灵铁') || 0;
-        c.pillInventory!.set('灵铁', cur + 1);
-        c.markModified('pillInventory');
-        await c.save();
-      }
+      // 灵铁应放入 carbon 字段而非 pillInventory
+      await Character.findByIdAndUpdate(characterId, { $inc: { carbon: 1 } });
     }
 
     await SectMember.findByIdAndUpdate(member._id, {
@@ -676,6 +673,7 @@ class SectService {
     await this.updateMissionProgress(characterId, 'daily', 3, 1);
 
     return { contribution: 5, reward };
+    });
   }
 
   async getCheckInStatus(characterId: mongoose.Types.ObjectId, sectId: mongoose.Types.ObjectId) {
@@ -887,6 +885,7 @@ class SectService {
   }
 
   async buyShopItem(characterId: mongoose.Types.ObjectId, sectId: mongoose.Types.ObjectId, itemId: number, characterName: string) {
+    return withLock(`sect-shop:${characterId}`, async () => {
     const member = await this.requireMember(characterId);
     if (member.sectId.toString() !== sectId.toString()) throw new AppError(9009, '未加入宗门');
 
@@ -900,28 +899,33 @@ class SectService {
 
     if (member.contribution < item.cost) throw new AppError(4001, `贡献不足，需要 ${item.cost} 贡献`);
 
-    // 扣除贡献，发放物品
-    const char = await Character.findById(characterId);
-    if (!char) throw new AppError(2004, '角色不存在');
+    // 原子扣除贡献（防止并发刷商品）
+    const updatedMember = await SectMember.findOneAndUpdate(
+      { _id: member._id, contribution: { $gte: item.cost } },
+      { $inc: { contribution: -item.cost } },
+      { new: true },
+    );
+    if (!updatedMember) throw new AppError(4001, `贡献不足，需要 ${item.cost} 贡献`);
 
+    // 扣除成功后再发放物品
     if (item.name === '灵铁') {
-      char.carbon = Math.min((char.carbon || 0) + (item.quantity || 50), 9999);
+      await Character.findByIdAndUpdate(characterId, { $inc: { carbon: item.quantity || 50 } });
     } else {
+      // 灵泉、异火等物品使用原子方式添加到 pillInventory
+      const char = await Character.findById(characterId);
+      if (!char) throw new AppError(2004, '角色不存在');
       const cur = char.pillInventory?.get(item.name) || 0;
       if (!char.pillInventory) char.pillInventory = new Map();
       char.pillInventory.set(item.name, cur + 1);
       char.markModified('pillInventory');
+      await char.save();
     }
-
-    await Promise.all([
-      char.save(),
-      SectMember.findByIdAndUpdate(member._id, { $inc: { contribution: -item.cost } }),
-    ]);
 
     await this.addLog(sectId, 'shop', characterName, item.name,
       `${characterName} 在宗门商店购买了 ${item.name}，消耗 ${item.cost} 贡献`);
 
-    return { itemName: item.name, cost: item.cost, remainingContribution: (member.contribution - item.cost) };
+    return { itemName: item.name, cost: item.cost, remainingContribution: updatedMember.contribution };
+    });
   }
 
   // ─── 灵脉加成 ─────────────────────────────────────

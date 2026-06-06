@@ -120,7 +120,7 @@ function dropIconStyle(item: any) {
             <span class="battle-result__drops-line"></span>
           </div>
           <div class="battle-result__drop-grid">
-            <div v-for="(item, i) in myItems" :key="i" class="battle-result__drop-card">
+            <div v-for="(item, i) in myItems" :key="item.name + '-' + i" class="battle-result__drop-card">
               <div class="battle-result__drop-icon" :style="dropIconStyle(item)"></div>
               <span class="battle-result__drop-name" :style="{ color: itemColor(itemQuality(item)) }">{{ item.name }}</span>
             </div>

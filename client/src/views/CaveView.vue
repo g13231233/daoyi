@@ -220,12 +220,8 @@ function triggerAvatarUpload() {
         const base64 = ev.target?.result as string
         try {
           const r: any = await uploadAvatar(base64)
-          if (r.code === 0) {
-            ui.showToast('头像上传成功', 'success')
-            await characterStore.fetchCharacter()
-          } else {
-            ui.showToast(r.message || '上传失败', 'error')
-          }
+          ui.showToast('头像上传成功', 'success')
+          await characterStore.fetchCharacter()
         } catch (e: any) {
           ui.showToast(e?.message || '上传失败', 'error')
         } finally {

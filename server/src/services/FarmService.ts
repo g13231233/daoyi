@@ -71,6 +71,7 @@ export class FarmService {
    * 种植草药（支持批量）
    */
   async plantHerbs(characterId: mongoose.Types.ObjectId, plantings: { plotIndex: number; herbId: string }[]) {
+    return withLock(`farm:${characterId}`, async () => {
     const farm = await Farm.findOne({ characterId });
     if (!farm) throw new AppError(2004, '角色不存在');
 
@@ -104,6 +105,7 @@ export class FarmService {
     await farm.save();
 
     return { plots: farm.plots };
+    });
   }
 
   /**
@@ -249,17 +251,9 @@ export class FarmService {
    * 浇灌灵泉 - 消耗1个灵泉，所有种植中的草药缩短10分钟
    */
   async irrigate(characterId: mongoose.Types.ObjectId) {
+    return withLock(`farm-irrigate:${characterId}`, async () => {
     const farm = await Farm.findOne({ characterId });
     if (!farm) throw new AppError(2004, '角色不存在');
-
-    const character = await Character.findById(characterId);
-    if (!character) throw new AppError(2004, '角色不存在');
-
-    // 检查灵泉数量
-    const springCount = character.pillInventory?.get('灵泉') || 0;
-    if (springCount < 1) {
-      throw new AppError(9001, '灵泉不足');
-    }
 
     // 检查是否有种植中的草药
     const growingPlots = farm.plots.filter(p => p.herbId !== null && p.plantedAt !== null);
@@ -267,14 +261,20 @@ export class FarmService {
       throw new AppError(9001, '没有种植中的草药');
     }
 
-    // 消耗1个灵泉（归零时清理条目）
-    const newSpringCount = springCount - 1;
-    if (newSpringCount <= 0) {
-      character.pillInventory!.delete('灵泉');
-    } else {
-      character.pillInventory!.set('灵泉', newSpringCount);
+    // 原子扣减灵泉 — 先检查后扣
+    const result = await Character.findOneAndUpdate(
+      { _id: characterId, 'pillInventory.灵泉': { $gte: 1 } },
+      { $inc: { 'pillInventory.灵泉': -1 } },
+      { new: true },
+    );
+    if (!result) throw new AppError(9001, '灵泉不足');
+
+    // 清理零值
+    if (result.pillInventory?.get('灵泉') === 0) {
+      result.pillInventory.delete('灵泉');
+      result.markModified('pillInventory');
+      await result.save();
     }
-    character.markModified('pillInventory');
 
     // 每个种植中的地块缩减10分钟（600000毫秒）
     const REDUCE_MS = 10 * 60 * 1000;
@@ -286,9 +286,9 @@ export class FarmService {
 
     farm.markModified('plots');
     await farm.save();
-    await character.save();
 
     return { plots: farm.plots };
+    });
   }
 
   /**

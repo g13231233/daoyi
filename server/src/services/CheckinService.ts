@@ -78,6 +78,7 @@ export class CheckinService {
    * Daily sign-in — always signs in for TODAY's calendar day
    */
   async sign(characterId: mongoose.Types.ObjectId) {
+    return withLock(`checkin-sign:${characterId}`, async () => {
     const month = this.getCurrentMonth();
     const { dateStr: today, day: todayDay } = getChinaDate();
     const yesterdayTs = Date.now() + CHINA_TZ_OFFSET - 86400000;
@@ -154,6 +155,7 @@ export class CheckinService {
       currentStreak: record.currentStreak,
       totalDays: record.totalDays,
     };
+    });
   }
 
   /**

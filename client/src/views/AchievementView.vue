@@ -80,7 +80,7 @@ async function handleClaim(achievementId: string) {
     characterStore.fetchCharacter()
     showNotify('领取成功', 'success')
   } catch (e: any) {
-    showNotify(e.response?.data?.message || '领取失败', 'error')
+    showNotify(e?.message || '领取失败', 'error')
   } finally {
     claiming.value.delete(achievementId)
   }

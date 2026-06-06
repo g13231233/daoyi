@@ -17,7 +17,7 @@ async function handleLogin() {
     const data = await auth.login(username.value, password.value)
     router.push(data.hasCharacter ? '/' : '/create-character')
   } catch (err: any) {
-    error.value = err?.response?.data?.message || err?.data?.message || '登录失败'
+    error.value = err?.message || '登录失败'
   } finally { loading.value = false }
 }
 </script>
