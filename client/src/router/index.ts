@@ -212,6 +212,7 @@ const router = createRouter({
     { path: '/achievement', redirect: '/achievements' },
     { path: '/checkin', redirect: '/' },
     { path: '/redeem', redirect: '/' },
+    { path: '/inventory', redirect: '/bag' },
     // ═══ 管理后台 ═══
     {
       path: '/admin',

@@ -25,7 +25,7 @@ function isSkillReady(sk: any) {
   <div class="skill-bar">
     <!-- Skills row -->
     <div class="skill-bar__skills-row">
-      <template v-if="skills.length">
+      <template v-if="skills.length || passiveSkills.length">
         <button v-for="(sk, i) in skills" :key="i"
                 class="skill-btn"
                 :class="{ 'skill-btn--ready': isSkillReady(sk), 'skill-btn--cd': !isSkillReady(sk) }"
@@ -35,7 +35,7 @@ function isSkillReady(sk: any) {
           <span v-if="(sk.remainingCooldown || 0) > 0" class="skill-btn__cd">{{ Math.ceil(sk.remainingCooldown) }}s</span>
         </button>
       </template>
-      <span v-else class="skill-bar__empty-text">未装备任何功法</span>
+      <span v-else class="skill-bar__empty-text">{{ skills.length === 0 && passiveSkills.length > 0 ? '仅装备被动功法' : '未装备任何功法' }}</span>
 
       <!-- Passive skills inline (default) -->
       <div v-if="passiveSkills.length && !stackPassives" class="skill-bar__passives">

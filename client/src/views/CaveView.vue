@@ -38,8 +38,15 @@ let elapsedTimer: any = null
 const char = computed(() => characterStore.character)
 const expPerSecond = computed(() => char.value?.cultivationRate || 20)
 const expPct = computed(() => {
-  if (!char.value) return 0
+  if (!char.value || !char.value.expRequired) return 0
   return Math.min(100, (char.value.exp / char.value.expRequired) * 100)
+})
+const displayExp = computed(() => {
+  if (!char.value) return { current: 0, max: 100 }
+  return {
+    current: Math.floor(Math.min(char.value.exp, char.value.expRequired)),
+    max: Math.floor(char.value.expRequired || 100),
+  }
 })
 const realmDisplay = computed(() => {
   if (!char.value) return ''
@@ -240,21 +247,20 @@ async function handleBreakthrough() {
     await characterStore.fetchCharacter()
     const res: any = await breakthrough(breakthroughPills.value)
     await characterStore.fetchCharacter()
-    if (res.data?.success) {
+    if (res?.data?.success) {
       ui.showToast(`突破成功！当前：${res.data.realm}${['一','二','三','四','五','六','七','八','九'][res.data.realmLevel - 1]}重`, 'success')
       showBreakthrough.value = false
     } else {
-      const penalty = res.data?.expPenalty
+      const penalty = res?.data?.expPenalty
       if (penalty) {
         ui.showToast(`突破失败 · 修为倒退 ${formatNumber(penalty)} · 冷却 10 秒`, 'error')
       } else {
         ui.showToast('突破失败 · 心境不稳', 'error')
       }
-      // Start cooldown countdown
       startBreakthroughCooldown()
     }
   } catch (err: any) {
-    ui.showToast(err?.message || err?.response?.data?.message || '突破失败', 'error')
+    ui.showToast(err?.message || '突破失败', 'error')
   }
 }
 
@@ -395,7 +401,7 @@ function useBreakthroughPill() {
       <div class="w-full mb-6">
         <div class="flex justify-between text-[11px] text-depth-400 mb-1.5 font-medium">
           <span>修为</span>
-          <span>{{ formatNumber(Math.floor(char?.exp || 0)) }} / {{ formatNumber(Math.floor(char?.expRequired || 100)) }}</span>
+          <span>{{ formatNumber(displayExp.current) }} / {{ formatNumber(displayExp.max) }}</span>
         </div>
         <div class="exp-bar">
           <div class="exp-bar-fill" :style="{ width: expPct + '%' }"></div>

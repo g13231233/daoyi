@@ -295,10 +295,9 @@ export class FarmService {
    * 扩地
    */
   async expandLand(characterId: mongoose.Types.ObjectId) {
+    return withLock(`farm-expand:${characterId}`, async () => {
     const farm = await Farm.findOne({ characterId });
     if (!farm) throw new AppError(2004, '角色不存在');
-
-    return withLock(`farm-expand:${characterId}`, async () => {
     if (farm.plotCount >= FARM_MAX_PLOTS) {
       throw new AppError(9001, '地块已达上限');
     }

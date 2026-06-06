@@ -146,6 +146,30 @@ class QuestService {
     const bossEntries = (achievement as any)?.entries?.filter((e: any) => e.achievementId === 'boss_1' || e.achievementId === 'boss_10') || [];
     const bossKillCount = bossEntries.reduce((sum: number, e: any) => sum + (e.progress || 0), 0);
 
+    // 自动推进主线任务索引：如果当前 mainQuestIndex 之后的任务条件已满足，自动解锁
+    // 避免玩家满足条件后因未手动领取前置奖励而被锁定
+    let needSave = false;
+    for (let i = record.mainQuestIndex; i < MAIN_QUESTS.length; i++) {
+      const q = MAIN_QUESTS[i];
+      if (record.claimedMainQuests.includes(q.id)) {
+        if (record.mainQuestIndex <= i) {
+          record.mainQuestIndex = i + 1;
+          needSave = true;
+        }
+        continue;
+      }
+      const isMet = this.checkMainCondition(q, char, equippedSlots, completedMaps, farm, alchemy, tower, arena, bossKillCount);
+      if (isMet) {
+        record.mainQuestIndex = i + 1;
+        needSave = true;
+      } else {
+        break; // 遇到第一个未满足条件的任务，停止推进
+      }
+    }
+    if (needSave) {
+      await record.save();
+    }
+
     // 生成主线任务列表
     const mainQuests = this.buildMainQuestList(record, char, equippedSlots, completedMaps, farm, alchemy, tower, arena, bossKillCount);
 

@@ -154,7 +154,7 @@ export class TowerService {
         const rd = cfg?.damageByRarity[rarity as keyof typeof cfg.damageByRarity] as any;
         return { name: as.name, rarity, cooldown: rd?.cooldown || 7, remainingCooldown: idx };
       }),
-      passives: (config.passives || []).map(p => ({ name: p, rarity })),
+      passives: (config.passives || []).map(p => ({ name: '妖·' + p, rarity })),
       shield: 0, attackBoost: 0, dmgReduction: 0, stealRate: 0,
       regenPct: 0, shieldPct: 0, swordTrigger: 0, swordDmgPct: 0,
       penetratePct: 0, hpPctBonus: 0, heartDemonTrigger: 0, heartDemonDmg: 0,

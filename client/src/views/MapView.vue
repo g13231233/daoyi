@@ -688,7 +688,8 @@ onMounted(async () => {
     const [mapRes, teamRes]: any = await Promise.all([getMaps(), getCurrentTeam()])
     maps.value = mapRes.data
     currentTeam.value = teamRes.data
-    if (currentTeam.value) showTeamPanel.value = true
+    // Don't auto-show team panel on mount — only show on explicit user action
+    if (!currentTeam.value) showTeamPanel.value = false
   } catch (e) { console.error(e) }
   finally { loading.value = false }
   loadHeavenBoss()

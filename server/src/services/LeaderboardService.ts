@@ -34,7 +34,6 @@ export class LeaderboardService {
 
     return ranked.map((c, i) => ({
       rank: i + 1,
-      characterId: c._id.toString(),
       name: c.name,
       realm: c.realm,
       realmLevel: c.realmLevel,
@@ -56,7 +55,6 @@ export class LeaderboardService {
 
     return all.map((c, i) => ({
       rank: i + 1,
-      characterId: c._id.toString(),
       name: c.name,
       realm: c.realm,
       realmLevel: c.realmLevel,
@@ -81,7 +79,6 @@ export class LeaderboardService {
 
     return all.map((c, i) => ({
       rank: i + 1,
-      characterId: (c.characterId as any)._id?.toString() || c.characterId.toString(),
       name: (c.characterId as any).name || '未知',
       realm: (c.characterId as any).realm || '练气',
       realmLevel: (c.characterId as any).realmLevel || 1,
@@ -104,7 +101,6 @@ export class LeaderboardService {
 
     return all.map((c, i) => ({
       rank: i + 1,
-      characterId: c._id.toString(),
       name: c.name,
       realm: c.realm,
       realmLevel: c.realmLevel,
@@ -164,7 +160,6 @@ export class LeaderboardService {
 
     return all.map((c, i) => ({
       rank: i + 1,
-      characterId: c._id.toString(),
       name: c.name,
       realm: c.realm,
       realmLevel: c.realmLevel,

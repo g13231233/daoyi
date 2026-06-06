@@ -131,8 +131,16 @@ router.post('/market/buy', sensitiveLimiter, marketController.buy.bind(marketCon
 router.get('/market/info', marketController.marketInfo.bind(marketController));
 router.post('/market/expand-slot', marketController.expandSlot.bind(marketController));
 
-// Redemption code
-router.post('/redeem', redemptionCodeController.redeem.bind(redemptionCodeController));
+// Redemption code — 独立限速防止暴力破解
+const redeemLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 5,
+  message: { code: 1005, message: '兑换码尝试过于频繁，请稍后再试', data: null },
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => (req.headers['x-real-ip'] as string) || req.socket.remoteAddress || 'unknown',
+});
+router.post('/redeem', redeemLimiter, redemptionCodeController.redeem.bind(redemptionCodeController));
 
 
 // Heaven Boss (仙界首领)

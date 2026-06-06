@@ -525,7 +525,7 @@ export class MarketService {
       sort = { price: -1, createdAt: -1 };
     }
 
-    const [listings, total] = await Promise.all([
+    const [rawListings, total] = await Promise.all([
       MarketListing.find(query)
         .sort(sort)
         .skip(skip)
@@ -533,6 +533,12 @@ export class MarketService {
         .lean(),
       MarketListing.countDocuments(query),
     ]);
+
+    // 移除 sellerId 等内部字段，防止泄露卖家 characterId
+    const listings = rawListings.map((l: any) => {
+      const { sellerId, buyerId, ...rest } = l;
+      return rest;
+    });
 
     return {
       listings,

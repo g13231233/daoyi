@@ -44,6 +44,7 @@ export class ArenaService {
 
     return rankings.map(r => ({
       rank: r.rank,
+      characterId: (r.characterId as any)?._id?.toString() || null,
       name: (r.characterId as any)?.name || '空位',
       realm: (r.characterId as any)?.realm || '-',
       realmLevel: (r.characterId as any)?.realmLevel || 0,

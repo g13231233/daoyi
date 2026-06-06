@@ -529,7 +529,7 @@ onUnmounted(() => {
     <!-- 地块网格 -->
     <div class="card card-gold w-full p-3">
       <div class="flex items-center gap-2 mb-2">
-        <span class="text-sm font-bold" style="color: #6ee7b7">灵田 · {{ plotCount }}块地</span>
+        <span class="text-sm font-bold" style="color: #6ee7b7">灵田 · {{ plots.length }}块地</span>
         <span
           class="text-xs px-1.5 py-0.5 rounded"
           style="background: #1a1a2e; color: #888; border: 1px solid #2a2a3e"

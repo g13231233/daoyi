@@ -211,7 +211,15 @@ export class TeamService {
     if (team.leaderId.toString() !== characterId.toString()) {
       throw new AppError(8007, '只有队长可以开始挑战');
     }
-    if (team.status !== 'recruiting') throw new AppError(8004, '战斗已开始');
+
+    // 原子更新状态为 fighting，防止并发请求重复执行战斗
+    const reserved = await TeamRoom.findOneAndUpdate(
+      { _id: team._id, status: 'recruiting' },
+      { $set: { status: 'fighting' } },
+      { new: true },
+    );
+    if (!reserved) throw new AppError(8004, '战斗已开始');
+    team.status = 'fighting';
 
     // Check stamina for all members
     const members = await Character.find({ _id: { $in: team.members } });
@@ -226,10 +234,6 @@ export class TeamService {
       member.stamina -= 5;
       await member.save();
     }
-
-    // Update team status
-    team.status = 'fighting';
-    await team.save();
 
     // Calculate combined team stats
     const teamStats = await this.calculateTeamStats(team.members);

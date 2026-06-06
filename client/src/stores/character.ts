@@ -101,7 +101,7 @@ export const useCharacterStore = defineStore('character', () => {
       localStorage.setItem('characterId', res.data.characterId)
       startHpPolling()
     } catch (error) {
-      console.error('Failed to fetch character:', error)
+      // fetchCharacter errors are handled by the caller with user-facing toasts
     } finally {
       loading.value = false
     }

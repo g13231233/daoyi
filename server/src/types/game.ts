@@ -555,7 +555,11 @@ function buildEquipmentSets(): Record<string, EquipmentSetConfig> {
       if (!bonus) continue;
       const multiplied: Record<string, number> = {};
       for (const [attr, val] of Object.entries(bonus)) {
-        multiplied[attr] = Math.round(val * qm.set);
+        if (attr === 'speed') {
+          multiplied[attr] = Math.round(val * qm.set * 100) / 100;
+        } else {
+          multiplied[attr] = Math.round(val * qm.set);
+        }
       }
       setBonus[sbKey] = multiplied;
     }
