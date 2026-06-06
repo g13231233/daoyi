@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { Attribute, Character, Equipment, Skill, SkillScheme } from '../models';
 import { AppError } from '../middleware';
+import { withLock } from '../utils';
 import { PILL_CONFIG, REALM_CONFIG, getExpRequired, ALL_SKILLS } from '../types/game';
 import { attributeService } from './AttributeService';
 import { sectService } from './SectService';
@@ -102,6 +103,7 @@ export class BagService {
    * Expand bag capacity
    */
   async expandBag(characterId: mongoose.Types.ObjectId) {
+    return withLock(`bag-expand:${characterId}`, async () => {
     const character = await Character.findById(characterId);
     if (!character) throw new AppError(2004, '角色不存在');
 
@@ -136,6 +138,7 @@ export class BagService {
       remainingStones: character.spiritStones,
       remainingCarbon: character.carbon,
     };
+    });
   }
 
   /**

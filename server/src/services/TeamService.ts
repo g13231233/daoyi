@@ -31,6 +31,16 @@ export class TeamService {
       }
     }
 
+    // 境界检查——角色必须达到地图要求的境界
+    const char = await Character.findById(characterId);
+    if (!char) throw new AppError(2004, '角色不存在');
+    const realRealm = char.realm;
+    const requiredRealm = mapConfig.unlockRealm as string;
+    const realmOrder = ['练气', '筑基', '金丹', '元婴', '化神', '炼虚', '合体', '大乘', '渡劫', '仙尊', '圣尊', '道尊'];
+    if (realmOrder.indexOf(realRealm) < realmOrder.indexOf(requiredRealm)) {
+      throw new AppError(8002, `境界不足，需要${requiredRealm}以上才能挑战该地图`);
+    }
+
     const team = new TeamRoom({
       mapId,
       leaderId: characterId,

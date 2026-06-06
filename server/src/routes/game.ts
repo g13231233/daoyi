@@ -25,6 +25,7 @@ const gameLimiter = rateLimit({
   message: { code: 1005, message: '操作过于频繁，请稍后再试', data: null },
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: (req) => (req.headers['x-real-ip'] as string) || req.socket.remoteAddress || 'unknown',
 });
 router.use(gameLimiter);
 
@@ -35,6 +36,7 @@ const sensitiveLimiter = rateLimit({
   message: { code: 1005, message: '操作过于频繁，请稍后再试', data: null },
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: (req) => (req.headers['x-real-ip'] as string) || req.socket.remoteAddress || 'unknown',
 });
 
 // Online players

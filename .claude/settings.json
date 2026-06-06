@@ -413,7 +413,8 @@
       "Bash(curl -sSL https://strix.ai/install)",
       "Bash(curl -sSL https://raw.githubusercontent.com/usestrix/strix/main/README.md)",
       "Bash(curl -s http://47.120.9.77/api/character/public/000000000000000000000000)",
-      "Bash(curl -s -o /dev/null -w \"%{http_code}\" http://47.120.9.77/)"
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\" http://47.120.9.77/)",
+      "Bash(GIT_SSL_NO_VERIFY=1 git push)"
     ],
     "additionalDirectories": [
       "c:\\Users\\11099\\.claude\\projects\\c--Users-11099-Desktop-new\\memory",

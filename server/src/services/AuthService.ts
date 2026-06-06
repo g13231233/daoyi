@@ -1,5 +1,5 @@
 import { Character, User, Counter } from '../models';
-import { hashPassword, comparePassword, signToken } from '../utils';
+import { hashPassword, comparePassword, signToken, withLock } from '../utils';
 import { AppError } from '../middleware';
 import { kickStaleUserSessions } from '../socket';
 
@@ -17,6 +17,17 @@ export class AuthService {
   }
 
   async register(username: string, password: string, contact: string = '', registerIp: string = '') {
+    // Validate password complexity
+    if (password.length < 8) {
+      throw new AppError(1005, '密码长度至少8位');
+    }
+    if (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) {
+      throw new AppError(1005, '密码必须包含大小写字母和数字');
+    }
+    const WEAK_PASSWORDS = new Set(['12345678', 'password', 'qwertyui', 'admin123', '11111111', 'abcdefgh']);
+    if (WEAK_PASSWORDS.has(password)) {
+      throw new AppError(1005, '密码过于简单，请使用更复杂的密码');
+    }
     // Check if username exists
     const existingUser = await User.findOne({ username: username.toLowerCase() });
     if (existingUser) {
@@ -57,6 +68,7 @@ export class AuthService {
   }
 
   async login(username: string, password: string) {
+    return withLock(`login:${username.toLowerCase()}`, async () => {
     const user = await User.findOne({ username: username.toLowerCase() });
     if (!user) {
       throw new AppError(1002, '用户名或密码错误');
@@ -120,6 +132,7 @@ export class AuthService {
       hasCharacter: !!character,
       characterName: character?.name || null,
     };
+    });
   }
 
   async forgotPassword(username: string, contact: string, newPassword: string) {
@@ -134,16 +147,28 @@ export class AuthService {
     }
 
     // Validate new password
-    if (!newPassword || newPassword.length < 6 || newPassword.length > 20) {
-      throw new AppError(1005, '新密码需要6-20位');
+    if (!newPassword || newPassword.length < 8 || newPassword.length > 20) {
+      throw new AppError(1005, '新密码需要8-20位');
+    }
+    if (!/[A-Z]/.test(newPassword) || !/[a-z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+      throw new AppError(1005, '密码必须包含大小写字母和数字');
     }
 
-    // Update password
+    // Update password — 同时递增 tokenVersion 使旧 token 失效
     const hashedPassword = await hashPassword(newPassword);
-    user.password = hashedPassword;
-    user.loginAttempts = 0;
-    user.lockedUntil = null;
-    await user.save();
+    const updated = await User.findByIdAndUpdate(
+      user._id,
+      {
+        $set: { password: hashedPassword, loginAttempts: 0, lockedUntil: null },
+        $inc: { tokenVersion: 1 },
+      },
+      { new: true },
+    );
+
+    // 踢掉所有旧设备
+    if (updated) {
+      kickStaleUserSessions(user._id.toString(), updated.tokenVersion ?? 0);
+    }
 
     return { message: '密码修改成功' };
   }

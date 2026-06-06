@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { CheckinRecord, Character, Equipment, Skill } from '../models';
+import { withLock } from '../utils';
 import { AppError } from '../middleware';
 import { questService } from './QuestService';
 import {
@@ -159,6 +160,7 @@ export class CheckinService {
    * Make up a missed day (补签) — only for past days
    */
   async makeup(characterId: mongoose.Types.ObjectId, day: number) {
+    return withLock(`checkin-makeup:${characterId}`, async () => {
     const month = this.getCurrentMonth();
     const { day: todayDay } = getChinaDate();
 
@@ -219,6 +221,7 @@ export class CheckinService {
       totalDays: record.totalDays,
       makeupCount: record.makeupCount,
     };
+    });
   }
 
   /**

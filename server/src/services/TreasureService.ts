@@ -86,13 +86,17 @@ export class TreasureService {
 
     if (status === 0) throw new AppError(7003, '当前没有可夺宝的物品');
 
+    if (status === 2) {
+      return { joined: true, totalParticipants, winChance: 1 / Math.max(1, totalParticipants), alreadyJoined: true };
+    }
+
     if (status === 1) {
       try { getIO().emit('treasure:participantUpdate', { count: totalParticipants }); } catch { /* ignore */ }
       // 每日任务：宝库祈福
       questService.reportProgress(characterId.toString(), 'daily_treasure', 1).catch(() => {});
     }
 
-    return { joined: true, totalParticipants, winChance: 1 / Math.max(1, totalParticipants) };
+    return { joined: true, totalParticipants, winChance: 1 / Math.max(1, totalParticipants), alreadyJoined: false };
   }
 
   /** 尝试开奖（并发安全：SET NX 锁） */

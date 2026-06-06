@@ -10,8 +10,8 @@ export class AuthController {
       if (!username || username.length < 4 || username.length > 16) {
         return res.status(400).json({ code: 1005, message: '用户名需要4-16位', data: null });
       }
-      if (!password || password.length < 6 || password.length > 20) {
-        return res.status(400).json({ code: 1005, message: '密码需要6-20位', data: null });
+      if (!password || password.length < 8 || password.length > 20) {
+        return res.status(400).json({ code: 1005, message: '密码需要8-20位', data: null });
       }
 
       const result = await authService.register(username, password, contact, req.ip);

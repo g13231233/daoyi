@@ -1,3 +1,4 @@
+import { withLock } from '../utils';
 import { Achievement, IAchievement } from '../models/Achievement';
 import { Character } from '../models/Character';
 import { TowerProgress } from '../models/TowerProgress';
@@ -321,6 +322,7 @@ class AchievementService {
    * 领取成就奖励
    */
   async claimReward(characterId: string, achievementId: string) {
+    return withLock(`achievement:${characterId}:${achievementId}`, async () => {
     const record = await this.ensureRecord(characterId);
     const entry = record.entries.find(e => e.achievementId === achievementId);
     if (!entry) throw new Error('成就不存在');
@@ -378,6 +380,7 @@ class AchievementService {
       rewards: def.rewards,
       newTotalCompleted: record.totalCompleted,
     };
+    });
   }
 }
 

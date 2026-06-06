@@ -90,7 +90,19 @@ export class MapController {
 
   async monsters(req: Request, res: Response, next: NextFunction) {
     try {
+      const character = await requireCharacter(req.user!.userId);
       const mapId = parseInt(req.params.id);
+
+      // 检查地图是否已解锁
+      const mapConfig = MAP_CONFIG.find(m => m.id === mapId);
+      if (!mapConfig) {
+        return res.status(404).json({ code: 1005, message: '地图不存在', data: null });
+      }
+      const progress = await MapProgress.findOne({ characterId: character._id, mapId, isUnlocked: true });
+      if (!progress) {
+        return res.status(403).json({ code: 1005, message: '地图未解锁', data: null });
+      }
+
       const monsters = MONSTER_CONFIG.filter(m => m.mapId === mapId);
       res.json({ code: 0, message: '成功', data: monsters });
     } catch (error) {

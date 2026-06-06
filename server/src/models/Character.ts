@@ -39,6 +39,8 @@ export interface ICharacter extends Document {
   consecutiveFailures: number;
   carbon: number;
   breakthroughCooldownUntil: Date | null;
+  dailyBreakthroughDate: string | null;
+  dailyBreakthroughCount: number;
   isInBattle: boolean;
   shield: number;
   avatar: string | null;
@@ -172,6 +174,8 @@ const CharacterSchema = new Schema<ICharacter>(
     consecutiveFailures: { type: Number, default: 0 },
     carbon: { type: Number, default: 0 },
     breakthroughCooldownUntil: { type: Date, default: null },
+    dailyBreakthroughDate: { type: String, default: null },
+    dailyBreakthroughCount: { type: Number, default: 0 },
     isInBattle: { type: Boolean, default: false },
     shield: { type: Number, default: 0 },
     avatar: { type: String, default: null },

@@ -259,6 +259,16 @@ export class CharacterService {
       throw new AppError(3004, `突破冷却中，剩余 ${remainingSec} 秒`);
     }
 
+    // Check daily breakthrough limit (每日最多突破 50 次，防止批量刷境界)
+    const todayDate = now.toISOString().slice(0, 10);
+    if (character.dailyBreakthroughDate !== todayDate) {
+      character.dailyBreakthroughDate = todayDate;
+      character.dailyBreakthroughCount = 0;
+    }
+    if (character.dailyBreakthroughCount >= 50) {
+      throw new AppError(3006, '今日突破次数已达上限（50次）');
+    }
+
     // --- 结算修炼期间累积的在线修为 ---
     if (character.isCultivating && character.lastOnlineAt) {
       const secondsElapsed = Math.floor((now.getTime() - character.lastOnlineAt.getTime()) / 1000);
@@ -397,6 +407,7 @@ export class CharacterService {
     // Reset cooldown and consecutive failures on success
     character.consecutiveFailures = 0;
     character.breakthroughCooldownUntil = null;
+    character.dailyBreakthroughCount += 1;
 
     // 成功：exp 已在原子操作中预扣，无需再扣
 

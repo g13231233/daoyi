@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { Alchemy, IAlchemy } from '../models/Alchemy';
 import { Character } from '../models/Character';
 import { AppError } from '../middleware/errorHandler';
+import { withLock } from '../utils';
 import { bagService } from './BagService';
 import { achievementService } from './AchievementService';
 import { questService } from './QuestService';
@@ -417,6 +418,7 @@ export class AlchemyService {
    * 购买炼丹炉
    */
   async buyFurnace(characterId: mongoose.Types.ObjectId) {
+    return withLock(`alchemy-furnace:${characterId}`, async () => {
     const alchemy = await Alchemy.findOne({ characterId });
     if (!alchemy) throw new AppError(2004, '炼丹数据不存在，请先通过炼丹界面初始化');
 
@@ -482,6 +484,7 @@ export class AlchemyService {
       carbonCost,
       expandType: 'normal' as const,
     };
+    });
   }
 
   /**
